@@ -1,0 +1,345 @@
+"""Integrations the harness installs into an instance, and how it finds them.
+
+The harness itself knows nothing about any integration. It builds a house
+(areas, floors, mock devices, a household living in it), lives its history
+through Home Assistant and keeps the truth of who was where. What goes into
+that house to watch it is chosen per instance with ``--with``:
+
+- ``--with aod`` -- a *plugin*: an integration the harness knows how to set
+  up, here Area Occupancy Detection. A plugin writes the integration's config
+  entry for the profile, says when it has finished loading, and names the
+  entity per area that ``score`` grades against the truth. One plugin ships
+  with the harness (``harness.plugins.aod``); a project adds or replaces
+  plugins in its ``pyproject.toml``, or a package through the
+  ``harness.plugins`` entry point group.
+- ``--with path/to/custom_components/my_domain`` -- any custom integration,
+  linked in as it is. The harness can't configure it, so it is set up in the
+  UI like on a real install; the house, the history and ``score --entity``
+  all still work.
+
+Where a plugin's code comes from is the part after ``@``: ``aod@local`` (a
+checkout), ``aod@latest`` (the newest GitHub release), ``aod@pre`` (the newest
+release, pre-releases included), ``aod@2026.11.3`` (one release),
+``aod@ref:next`` (a git ref of the checkout) or ``aod@/path/to/code``. See
+``harness.sources``.
+
+A project's defaults live in its ``pyproject.toml``::
+
+    [tool.harness]
+    integrations = ["aod"]               # what ``new`` installs without --with
+
+    [tool.harness.plugins]
+    aod = "harness_aod:plugin"           # replace or add a plugin
+"""
+
+from __future__ import annotations
+
+import argparse
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from datetime import datetime
+from importlib import import_module, metadata
+from pathlib import Path
+import tomllib
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from ..history import AreaHistory
+    from ..instance import Instance
+    from ..profiles import Profile
+
+#: Plugins that ship with the harness, by name.
+BUNDLED: dict[str, str] = {"aod": "harness.plugins.aod:plugin"}
+
+#: The entry point group installed packages register plugins under.
+ENTRY_POINT_GROUP = "harness.plugins"
+
+
+class PluginError(RuntimeError):
+    """A plugin is unknown, can't be loaded, or can't set its integration up."""
+
+
+@dataclass(frozen=True, slots=True)
+class BuildContext:
+    """What a plugin is told when an instance is built.
+
+    Attributes:
+        config_dir: The instance directory, not yet started.
+        profile: The profile being built.
+        code_dir: The installed integration's code
+            (``custom_components/<domain>``), whatever its source.
+        options: Every parsed command line option (``vars(args)``), so a
+            plugin reads the options it added itself.
+        time_zone: The instance's time zone.
+        days: Days of history the instance is built with.
+        seed: The history's seed.
+        until: Where the history ends, if not now.
+    """
+
+    config_dir: Path
+    profile: Profile
+    code_dir: Path
+    options: Mapping[str, Any] = field(default_factory=dict)
+    time_zone: str = "Europe/London"
+    days: int = 0
+    seed: int = 1234
+    until: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Configured:
+    """What a plugin's ``configure`` set up.
+
+    Attributes:
+        entries: Config entries to seed, as ``storage.config_entry`` builds
+            them; written beside the harness's own before the first start.
+        meta: Notes kept in the instance's ``harness.json`` under the
+            integration's name (an entry id, say), handed back to the
+            plugin's later calls.
+    """
+
+    entries: list[dict[str, Any]] = field(default_factory=list)
+    meta: dict[str, Any] = field(default_factory=dict)
+
+
+class Plugin:
+    """An integration the harness can install and set up.
+
+    Subclass it and set the attributes; every method has a default that
+    does nothing, so a plugin overrides only what its integration needs.
+
+    Attributes:
+        name: What ``--with`` calls it.
+        domain: The integration's Home Assistant domain.
+        title: Its name, for messages.
+        github: ``owner/repo`` its releases are published in, for
+            ``@latest``, ``@pre`` and ``@<tag>``.
+        release_asset: The release asset holding the integration (a HACS
+            ``zip_release``); without one, the release's source archive.
+    """
+
+    name: str = ""
+    domain: str = ""
+    title: str = ""
+    github: str | None = None
+    release_asset: str | None = None
+
+    def local_path(self, project: Path) -> Path | None:
+        """Where the integration's code is in a checkout, for ``@local``.
+
+        Args:
+            project: The directory the harness runs in.
+
+        Returns:
+            ``custom_components/<domain>`` there, if it holds a manifest.
+        """
+        candidate = project / "custom_components" / self.domain
+        return candidate if (candidate / "manifest.json").is_file() else None
+
+    def add_build_arguments(self, parser: argparse.ArgumentParser) -> None:
+        """Add options to the commands that build an instance (``new``)."""
+
+    def configure(self, context: BuildContext) -> Configured:
+        """Set the integration up for a new instance, before it first starts.
+
+        Returns:
+            The config entries to seed and the notes to keep. The default
+            seeds nothing: the integration is set up in the UI.
+        """
+        del context
+        return Configured()
+
+    def seed_history(
+        self,
+        context: BuildContext,
+        histories: Mapping[str, AreaHistory],
+        meta: Mapping[str, Any],
+    ) -> dict[str, int] | None:
+        """Write generated history straight into the integration's own store.
+
+        Only for ``new --seed-db``, which skips living the history through
+        Home Assistant. Most integrations learn from the recorder and can't.
+
+        Returns:
+            Rows written per table for the report, or ``None`` if the
+            integration has no store to seed.
+        """
+        del context, histories, meta
+        return None
+
+    def wait_until_ready(self, instance: Instance, meta: Mapping[str, Any]) -> str:
+        """Block until the integration has finished setting up.
+
+        The default waits for its config entries, if any, to leave the
+        setup states.
+
+        Returns:
+            A short status for the start report.
+        """
+        entry_id = meta.get("entry_id")
+        if entry_id is None and not instance.client().config_entries(self.domain):
+            return "installed (no config entry; add it in the UI)"
+        entry = instance.wait_for_config_entry(self.domain, entry_id)
+        return f"config entry {entry.get('state')}"
+
+    def occupancy_entity(self, area_slug: str) -> str | None:
+        """The entity whose ``on`` means an area is occupied, for ``score``.
+
+        Returns:
+            Its entity id, or ``None`` if the integration has none.
+        """
+        del area_slug
+        return None
+
+    def add_commands(self, subparsers: Any, available: Mapping[str, Plugin]) -> None:
+        """Add the integration's own commands to the command line.
+
+        Args:
+            subparsers: The command line's subcommands.
+            available: Every plugin, for a command that builds instances
+                (``harness.cli.add_build_arguments``).
+        """
+
+    def add_command_arguments(
+        self, command: str, parser: argparse.ArgumentParser
+    ) -> None:
+        """Add options to one of the harness's commands (``score``, say)."""
+
+    def after_command(
+        self, command: str, args: argparse.Namespace, instance: Instance
+    ) -> int:
+        """Run after one of the harness's commands, for options it added.
+
+        Returns:
+            An exit code; non-zero fails the command.
+        """
+        del command, args, instance
+        return 0
+
+    def migrate_meta(self, meta: dict[str, Any]) -> None:
+        """Bring an older instance's ``harness.json`` up to date, in place."""
+
+
+class LocalIntegration(Plugin):
+    """A custom integration the harness has no plugin for: linked in as it is.
+
+    Args:
+        path: Its directory, ``custom_components/<domain>``.
+    """
+
+    def __init__(self, path: Path) -> None:
+        """Describe the integration at ``path``."""
+        self.path = path.resolve()
+        self.name = self.domain = self.title = self.path.name
+
+    def local_path(self, project: Path) -> Path | None:
+        """Its own directory, wherever the harness runs."""
+        del project
+        return self.path
+
+
+def project_config(project: Path) -> dict[str, Any]:
+    """The project's ``[tool.harness]`` table, empty without one.
+
+    Args:
+        project: The directory the harness runs in.
+
+    Returns:
+        The table.
+    """
+    path = project / "pyproject.toml"
+    if not path.is_file():
+        return {}
+    with path.open("rb") as handle:
+        return dict(tomllib.load(handle).get("tool", {}).get("harness", {}))
+
+
+def _load(reference: str) -> Plugin:
+    """Import a plugin from ``module:attribute``.
+
+    Raises:
+        PluginError: If it can't be imported or isn't a plugin.
+    """
+    module_name, _, attribute = reference.partition(":")
+    try:
+        found = getattr(import_module(module_name), attribute or "plugin")
+    except (ImportError, AttributeError) as err:
+        raise PluginError(f"can't load plugin {reference!r}: {err}") from err
+    plugin = found() if isinstance(found, type) else found
+    if not isinstance(plugin, Plugin):
+        raise PluginError(f"{reference!r} is not a harness plugin")
+    return plugin
+
+
+def references(project: Path) -> dict[str, str]:
+    """Every plugin's import reference by name, later sources winning.
+
+    The bundled plugins, then installed packages' entry points, then the
+    project's ``[tool.harness.plugins]``.
+    """
+    found = dict(BUNDLED)
+    for entry_point in metadata.entry_points(group=ENTRY_POINT_GROUP):
+        found[entry_point.name] = entry_point.value
+    found.update(project_config(project).get("plugins", {}))
+    return found
+
+
+def available(project: Path) -> dict[str, Plugin]:
+    """Every plugin the project can use, loaded, by name.
+
+    Raises:
+        PluginError: If one of them can't be loaded.
+    """
+    return {name: _load(ref) for name, ref in references(project).items()}
+
+
+def default_integrations(project: Path) -> list[str]:
+    """What ``new`` installs without ``--with``: the project's choice, or none."""
+    return [str(spec) for spec in project_config(project).get("integrations", [])]
+
+
+def split_spec(spec: str) -> tuple[str, str | None]:
+    """Split ``name@source`` into its parts.
+
+    Args:
+        spec: A ``--with`` value.
+
+    Returns:
+        ``(name, source)``, the source ``None`` when not given.
+    """
+    name, at, source = spec.partition("@")
+    return name, (source if at else None)
+
+
+def is_path_spec(spec: str) -> bool:
+    """Whether a ``--with`` value is a directory rather than a plugin name."""
+    return "/" in spec or spec.startswith(".")
+
+
+def resolve(spec: str, plugins: Mapping[str, Plugin]) -> tuple[Plugin, str | None]:
+    """The plugin a ``--with`` value means, and the source it asks for.
+
+    Args:
+        spec: ``name``, ``name@source``, or a path to an integration.
+        plugins: The available plugins.
+
+    Returns:
+        ``(plugin, source)``.
+
+    Raises:
+        PluginError: If the name is not a plugin, or the path holds no
+            integration.
+    """
+    if is_path_spec(spec):
+        path = Path(spec).expanduser()
+        if not (path / "manifest.json").is_file():
+            raise PluginError(f"{spec}: no manifest.json, so not an integration")
+        return LocalIntegration(path), "local"
+    name, source = split_spec(spec)
+    if name not in plugins:
+        known = ", ".join(sorted(plugins)) or "none"
+        raise PluginError(
+            f"no plugin {name!r} (available: {known}); pass a path to link any "
+            "custom integration as it is"
+        )
+    return plugins[name], source
