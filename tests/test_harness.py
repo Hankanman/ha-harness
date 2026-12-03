@@ -200,6 +200,8 @@ class TestHttpConfig:
         )
 
         assert document["data"]["stable"]["server_port"] == 54321
+        # The login is fixed, so nothing off this machine may reach it.
+        assert document["data"]["stable"]["server_host"] == ["127.0.0.1"]
         # A pending config is a five-minute trial that reverts; there must not
         # be one, and the YAML migration must look done so a stray http:
         # block cannot stage one either.

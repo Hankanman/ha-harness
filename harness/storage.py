@@ -265,7 +265,10 @@ def write_http_config(config_dir: Path, port: int) -> None:
         port: Port the instance should listen on.
     """
     stable = {
-        **ha_http_config.HTTP_STORAGE_SCHEMA({"server_port": port}),
+        **ha_http_config.HTTP_STORAGE_SCHEMA(
+            # Loopback only: the login is fixed and public.
+            {"server_port": port, "server_host": ["127.0.0.1"]}
+        ),
         "created_at": now(),
         "error": None,
         "error_message": None,
