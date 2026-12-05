@@ -47,6 +47,10 @@ jobs:
             uv sync --locked
             uv run ruff check .
             uv run pytest -q
+            # The unit tests never start Home Assistant: boot a bare house on
+            # the new release, which fails if it doesn't come up.
+            uv run harness new --name boot --with none --days 0 --detach --no-simulate
+            uv run harness destroy --name boot
             uv build
           } 2>&1 | tee test.log
 
