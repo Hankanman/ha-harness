@@ -1,0 +1,81 @@
+name: Release
+
+# Follows Home Assistant: when it and pytest-homeassistant both have a newer
+# release, move the pins and the version to it, test, and release it under
+# the same number.
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency: release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.14"
+
+      - name: Look for a newer Home Assistant
+        id: bump
+        run: echo "version=$(python3 scripts/bump.py)" >> "$GITHUB_OUTPUT"
+
+      - name: Test it
+        if: steps.bump.outputs.version != ''
+        run: |
+          set -o pipefail
+          {
+            uv lock
+            uv sync --locked
+            uv run ruff check .
+            uv run pytest -q
+          } 2>&1 | tee test.log
+
+      - name: Commit, tag and release
+        if: steps.bump.outputs.version != ''
+        env:
+          VERSION: ${{ steps.bump.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          uv build
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "chore(release): $VERSION"
+          git tag "$VERSION"
+          git push origin HEAD "$VERSION"
+          gh release create "$VERSION" dist/* --title "$VERSION" \
+            --notes "Follows Home Assistant $VERSION."
+
+      - name: Raise an issue if it failed
+        if: failure() && steps.bump.outputs.version != ''
+        env:
+          VERSION: ${{ steps.bump.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Release $VERSION failed"
+          open=$(gh issue list --state open --search "\"$title\" in:title" --json number --jq length)
+          {
+            echo "Moving the harness to Home Assistant $VERSION failed, so nothing was released."
+            echo
+            echo "Run: $RUN_URL"
+            echo
+            echo "Last lines of the output:"
+            echo
+            echo '```'
+            tail -n 150 test.log 2>/dev/null || echo "(no test output: it failed before the tests ran)"
+            echo '```'
+          } > issue.md
+          if [ "$open" -gt 0 ]; then
+            gh issue comment "$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number')" --body-file issue.md
+          else
+            gh issue create --title "$title" --body-file issue.md
+          fi

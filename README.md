@@ -31,6 +31,14 @@ snapshots, live simulation and scoring.
 `pyproject.toml` pins Home Assistant and the companion packages its bundled
 components need. Move them together.
 
+The harness is versioned exactly as Home Assistant is: `2026.11.3` pins
+`homeassistant==2026.11.3` and `pytest-homeassistant==2026.11.3`. A workflow
+(`.github/workflows/release.yml`) checks every six hours for a release both
+packages have, moves the pins (and the companions they need, from that
+release's `requirements_all.txt`) with `scripts/bump.py`, runs the tests and,
+if they pass, commits, tags and releases it. If they fail the workflow fails
+and nothing is released.
+
 ## Development
 
 ```bash

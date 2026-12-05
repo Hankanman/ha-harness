@@ -4,7 +4,9 @@ build-backend = "hatchling.build"
 
 [project]
 name = "ha-harness"
-version = "0.1.0"
+# Exactly the Home Assistant release the pins below are (as pytest-homeassistant
+# does). The release workflow moves them all together; see scripts/bump.py.
+version = "2026.11.3"
 description = "Throwaway Home Assistant instances with a lived-in house, for integration developers"
 readme = "README.md"
 license = "MIT"
@@ -237,6 +239,8 @@ split-on-trailing-comma = false
 # A developer CLI: printing is its output, and it launches and signals a real
 # Home Assistant process on purpose.
 "harness/**" = ["T20", "S603", "S606", "TID252"]
+# A CI helper: stdout is how it hands the version to the workflow.
+"scripts/**" = ["T20", "INP001"]
 
 [tool.ruff.lint.mccabe]
 max-complexity = 25
