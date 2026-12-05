@@ -11,6 +11,7 @@ any two windows agreeing on their overlap).
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+import hashlib
 from itertools import pairwise
 import json
 from zoneinfo import ZoneInfo
@@ -28,7 +29,7 @@ from harness.plugins.aod import (
     CONF_PERSON_SLEEP_AREA,
     CONF_PERSON_SLEEP_SENSORS,
 )
-from harness.profiles import CHANNELS, AreaSpec, Profile, get_profile
+from harness.profiles import CHANNELS, AreaSpec, Profile, area_entities, get_profile
 
 TZ_NAME = "Europe/London"
 TZ = ZoneInfo(TZ_NAME)
@@ -793,3 +794,157 @@ class TestSimulation:
             assert restated.state == (
                 "on" if _at(people[person.slug], seam).home else "off"
             )
+
+
+def _couple(days: int, seed: str = "test") -> tuple[datetime, datetime, dict]:
+    start = TERM_MONDAY.astimezone(UTC)
+    end = start + timedelta(days=days)
+    people = household.timelines(
+        household.COUPLE, start=start, end=end, time_zone=TZ_NAME, seed=seed
+    )
+    return start, end, people
+
+
+class TestCoupleLife:
+    """The second household: different people, rooms and layout."""
+
+    def test_everyone_is_somewhere_all_the_time(self) -> None:
+        start, end, people = _couple(21)
+        for slug, timeline in people.items():
+            assert timeline[0].start == start, slug
+            assert timeline[-1].end == end, slug
+            for before, after in pairwise(timeline):
+                assert before.end == after.start, slug
+
+    def test_every_place_is_one_of_its_rooms(self) -> None:
+        # The place map turns the plans' kitchen, bathroom and hallway into
+        # this house's rooms; nothing is left pointing at the family's.
+        rooms = {area.slug for area in get_profile("couple").areas}
+        _, _, people = _couple(21)
+        pet = household.pet_timeline(
+            household.COUPLE,
+            start=TERM_MONDAY.astimezone(UTC),
+            end=TERM_MONDAY.astimezone(UTC) + timedelta(days=21),
+            time_zone=TZ_NAME,
+            seed="test",
+        )
+        places = {s.place for timeline in [*people.values(), pet] for s in timeline}
+        assert places <= rooms | {OUT, household.ELSEWHERE}
+        assert {"living_kitchen", "ensuite", "office", "landing"} <= places
+
+    def test_walks_follow_the_house_plan(self) -> None:
+        # Room to room only through a door: the en suite through the
+        # bedroom, upstairs through the hall and the landing.
+        doors = {frozenset(pair) for pair in household.COUPLE.doors}
+        _, _, people = _couple(21)
+        moves = jumps = 0
+        for timeline in people.values():
+            for before, after in pairwise(timeline):
+                if before.home and after.home and before.place != after.place:
+                    moves += 1
+                    jumps += frozenset((before.place, after.place)) not in doors
+        # A stay too short to walk out of skips its walk; that's all.
+        assert moves > 1000
+        assert jumps / moves < 0.01
+
+    def test_after_a_night_shift_she_sleeps_through_the_day(self) -> None:
+        _, _, people = _couple(21)
+        priya = people["priya"]
+        mornings = {
+            s.end.astimezone(TZ).date()
+            for s in priya
+            if s.label == "night shift" and s.end.astimezone(TZ).hour < 12
+        }
+        assert mornings, "three weeks should include a run of nights"
+        for day in mornings:
+            noon = datetime.combine(day, datetime.min.time(), TZ) + timedelta(hours=12)
+            segment = _at(priya, noon.astimezone(UTC))
+            assert (segment.place, segment.asleep) == ("bedroom", True), day
+
+    def test_he_works_upstairs_on_weekdays(self) -> None:
+        _, _, people = _couple(7)
+        tuesday = TERM_MONDAY + timedelta(days=1)
+        assert _at(people["tom"], _local(tuesday, 10.5)).place == "office"
+
+    def test_the_dog_is_out_only_with_tom(self) -> None:
+        start, end, people = _couple(14)
+        dog = household.pet_timeline(
+            household.COUPLE, start=start, end=end, time_zone=TZ_NAME, seed="test"
+        )
+        assert "biscuit" not in people
+        for stay in dog:
+            if stay.place == OUT and stay.label == "walk":
+                middle = stay.start + (stay.end - stay.start) / 2
+                assert _at(people["tom"], middle).place == OUT
+
+    def test_the_family_house_is_unchanged(self) -> None:
+        # A household without a room plan keeps every walk through the
+        # hallway, so adding the couple's house changed nothing here.
+        assert not FAMILY.doors
+        assert not FAMILY.places
+
+
+def _digest(home: household.Household, seed: int) -> str:
+    start = TERM_MONDAY.astimezone(UTC)
+    people = household.timelines(
+        home, start=start, end=start + timedelta(days=7), time_zone=TZ_NAME, seed=seed
+    )
+    sha = hashlib.sha256()
+    for name in sorted(people):
+        sha.update(name.encode())
+        for segment in people[name]:
+            sha.update(repr(segment).encode())
+    return sha.hexdigest()[:16]
+
+
+class TestStableTimelines:
+    """A seed and window give the same household, release after release.
+
+    A/B comparisons build two instances with the same ``--seed`` and
+    ``--until`` and rely on this. If a change to the generator moves these
+    digests on purpose, say so in its commit: recordings made before it stop
+    being comparable with ones made after.
+    """
+
+    DIGESTS = {
+        ("family", 1234): "9263454d6146ba23",
+        ("family", 999): "77956755e672a781",
+        ("couple", 1234): "d2a4ccbfbb98f641",
+        ("couple", 999): "ada94dad995660e6",
+    }
+
+    @pytest.mark.parametrize(("name", "seed"), sorted(DIGESTS))
+    def test_a_week_is_the_same_week(self, name: str, seed: int) -> None:
+        home = {"family": household.FAMILY, "couple": household.COUPLE}[name]
+        assert _digest(home, seed) == self.DIGESTS[name, seed]
+
+
+class TestRoomNames:
+    """Entity ids and registry ids come from the slug, never the display name."""
+
+    @pytest.mark.parametrize("profile_name", ["couple", "family"])
+    def test_every_area_is_filed_by_its_slug(self, profile_name: str, tmp_path) -> None:
+        profile = get_profile(profile_name)
+        storage.write_area_registry(tmp_path, profile)
+        registry = json.loads(
+            (tmp_path / ".storage" / "core.area_registry").read_text(encoding="utf-8")
+        )
+        assert {a["id"] for a in registry["data"]["areas"]} == {
+            area.slug for area in profile.areas
+        }
+        for area in profile.areas:
+            for entities in area_entities(area).values():
+                assert all(
+                    f"_{area.slug}_" in e or f".{area.slug}_" in e for e in entities
+                )
+
+    def test_a_two_word_room_does_not_follow_its_name(self) -> None:
+        # "En Suite" is filed as "ensuite": deriving ids from the title
+        # (en_suite) points at nothing.
+        ensuite = get_profile("couple").area("ensuite")
+        assert ensuite.name.lower().replace(" ", "_") != ensuite.slug
+        assert all(
+            entity.split(".")[1].startswith("ensuite_")
+            for entities in area_entities(ensuite).values()
+            for entity in entities
+        )
