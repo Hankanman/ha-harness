@@ -3,6 +3,11 @@ name: Release
 # Follows Home Assistant: when it and pytest-homeassistant both have a newer
 # release, move the pins and the version to it, test, and release it under
 # the same number.
+#
+# Three jobs, so that code from newly released packages never runs with a
+# token that can write: `check` installs and tests them read-only and hands
+# over only the files it changed; `release` (write) publishes those; `report`
+# (issues only) raises an issue if either failed.
 
 on:
   schedule:
@@ -10,16 +15,21 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
-  issues: write
+  contents: read
 
 concurrency: release
 
 jobs:
-  release:
+  check:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.bump.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: "3.14"
@@ -37,32 +47,76 @@ jobs:
             uv sync --locked
             uv run ruff check .
             uv run pytest -q
+            uv build
           } 2>&1 | tee test.log
 
+      - name: Hand over the result
+        if: always() && steps.bump.outputs.version != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: handoff
+          path: |
+            pyproject.toml
+            uv.lock
+            test.log
+            dist/
+          if-no-files-found: ignore
+
+  release:
+    needs: check
+    if: needs.check.outputs.version != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: handoff
+          path: handoff
+
       - name: Commit, tag and release
-        if: steps.bump.outputs.version != ''
         env:
-          VERSION: ${{ steps.bump.outputs.version }}
+          VERSION: ${{ needs.check.outputs.version }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          uv build
+          # Only the two files a bump may change are taken from the artifact.
+          cp handoff/pyproject.toml handoff/uv.lock .
+          changed=$(git diff --name-only | sort | tr '\n' ' ')
+          [ "$changed" = "pyproject.toml uv.lock " ] || { echo "unexpected changes: $changed"; exit 1; }
+          grep -q "^version = \"$VERSION\"" pyproject.toml
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -am "chore(release): $VERSION"
           git tag "$VERSION"
           git push origin HEAD "$VERSION"
-          gh release create "$VERSION" dist/* --title "$VERSION" \
+          gh release create "$VERSION" handoff/dist/* --title "$VERSION" \
             --notes "Follows Home Assistant $VERSION."
 
-      - name: Raise an issue if it failed
-        if: failure() && steps.bump.outputs.version != ''
+  report:
+    needs: [check, release]
+    if: >-
+      always() && needs.check.outputs.version != '' &&
+      (needs.check.result == 'failure' || needs.release.result == 'failure')
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: handoff
+          path: handoff
+
+      - name: Raise an issue
         env:
-          VERSION: ${{ steps.bump.outputs.version }}
+          VERSION: ${{ needs.check.outputs.version }}
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           title="Release $VERSION failed"
-          open=$(gh issue list --state open --search "\"$title\" in:title" --json number --jq length)
+          existing=$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')
           {
             echo "Moving the harness to Home Assistant $VERSION failed, so nothing was released."
             echo
@@ -71,11 +125,11 @@ jobs:
             echo "Last lines of the output:"
             echo
             echo '```'
-            tail -n 150 test.log 2>/dev/null || echo "(no test output: it failed before the tests ran)"
+            tail -n 150 handoff/test.log 2>/dev/null || echo "(no test output: it failed before the tests ran, or in the release step)"
             echo '```'
           } > issue.md
-          if [ "$open" -gt 0 ]; then
-            gh issue comment "$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number')" --body-file issue.md
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body-file issue.md
           else
             gh issue create --title "$title" --body-file issue.md
           fi
