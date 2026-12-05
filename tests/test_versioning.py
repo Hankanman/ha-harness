@@ -51,9 +51,12 @@ class TestBump:
         assert '"gTTS==3.0"' in text
         assert '"PyTurboJPEG"' in text
 
-    def test_a_companion_the_release_does_not_pin_is_kept(self) -> None:
+    def test_a_companion_the_release_does_not_pin_is_unpinned(self) -> None:
+        # A stale pin can contradict the new release's own requirements
+        # (unicode-rbnf under hassil did, in 2026.12.0).
         text = bump.bump(self.TEXT, "2026.12.0", {})
-        assert '"gTTS==2.5.4"' in text
+        assert '"gTTS"' in text
+        assert "gTTS==" not in text
 
     def test_versions_compare_as_numbers(self) -> None:
         assert bump.parse("2026.11.10") > bump.parse("2026.11.9")

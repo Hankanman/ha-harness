@@ -8,7 +8,7 @@ it on PyPI as a final version; this then sets ``pyproject.toml`` to it:
   version, all the one number;
 - every companion pin (the frontend, intents and so on), to what that
   release's ``requirements_all.txt`` pins, so an instance still boots with
-  ``--skip-pip``.
+  ``--skip-pip``. One that release doesn't pin is left unpinned.
 
 Prints the new version, or nothing if there is no newer release. Standard
 library only, so CI can run it before anything is installed.
@@ -101,10 +101,14 @@ def bump(text: str, version: str, pins: dict[str, str]) -> str:
         elif name in pins:
             new = pins[name]
         else:
+            # Not pinned by this release (a transitive requirement of one that
+            # is, like unicode-rbnf under hassil): a pin kept from the last
+            # release can contradict the new one, so let the resolver choose.
             print(
-                f"warning: {match.group(1)} is not pinned by {version}", file=sys.stderr
+                f"unpinned {match.group(1)}: {version} does not pin it",
+                file=sys.stderr,
             )
-            new = match.group(2)
+            return f'"{match.group(1)}"'
         return f'"{match.group(1)}=={new}"'
 
     # Only the runtime dependencies: the dev tools are pinned on their own.
