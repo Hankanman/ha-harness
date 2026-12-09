@@ -4,10 +4,12 @@ name: Release
 # release, move the pins and the version to it, test, and release it under
 # the same number.
 #
-# Three jobs, so that code from newly released packages never runs with a
-# token that can write: `check` installs and tests them read-only and hands
-# over only the files it changed; `release` (write) publishes those; `report`
-# (issues only) raises an issue if either failed.
+# Separate jobs, so that code from newly released packages never runs with a
+# token that can write or publish: `check` installs and tests them read-only
+# and hands over only the files it changed (never a build: it ran their code);
+# `release` (write) commits and tags those; `build` (read-only) builds the tag
+# without installing anything; `publish` (PyPI) and `assets` (write) only
+# upload that build; `report` (issues only) raises an issue if any failed.
 
 on:
   schedule:
@@ -64,7 +66,6 @@ jobs:
             pyproject.toml
             uv.lock
             test.log
-            dist/
           if-no-files-found: ignore
 
   release:
@@ -95,13 +96,41 @@ jobs:
           git commit -am "chore(release): $VERSION"
           git tag "$VERSION"
           git push origin HEAD "$VERSION"
-          gh release create "$VERSION" handoff/dist/* --title "$VERSION" \
+          gh release create "$VERSION" --title "$VERSION" \
             --notes "Follows Home Assistant $VERSION."
 
-  # Its own job: the only one that can mint a PyPI token, and it runs nothing
-  # from the new packages, only uploads the wheel `check` built.
-  publish:
+  # Builds the tag `release` pushed, in a job that has installed none of the
+  # new packages and cannot write. What it uploads is the only thing published.
+  build:
     needs: [check, release]
+    if: needs.check.outputs.version != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.check.outputs.version }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: false
+      - name: Build exactly the release
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          uv build
+          [ "$(ls dist | sort | tr '\n' ' ')" = "ha_harness-$VERSION-py3-none-any.whl ha_harness-$VERSION.tar.gz " ] \
+            || { echo "unexpected build output:"; ls dist; exit 1; }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  # The only job that can mint a PyPI token. It runs no project code.
+  publish:
+    needs: [check, build]
     if: needs.check.outputs.version != ''
     runs-on: ubuntu-latest
     environment: pypi
@@ -110,18 +139,33 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: handoff
-          path: handoff
+          name: dist
+          path: dist
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1 (v1.14.3)
+
+  assets:
+    needs: [check, build]
+    if: needs.check.outputs.version != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
         with:
-          packages-dir: handoff/dist/
+          name: dist
+          path: dist
+      - name: Attach the build to the release
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release upload "$VERSION" dist/*
 
   report:
-    needs: [check, release, publish]
+    needs: [check, release, build, publish, assets]
     if: >-
       always() && needs.check.outputs.version != '' &&
-      (needs.check.result == 'failure' || needs.release.result == 'failure' ||
-      needs.publish.result == 'failure')
+      contains(needs.*.result, 'failure')
     runs-on: ubuntu-latest
     permissions:
       issues: write
