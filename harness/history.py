@@ -41,11 +41,13 @@ from . import environment, household
 from .household import Presence
 from .profiles import (
     APPLIANCE_DISHWASHER,
+    APPLIANCE_DRYER,
     APPLIANCE_HOB,
     APPLIANCE_KETTLE,
     APPLIANCE_LAMP,
     APPLIANCE_OVEN,
     APPLIANCE_SCREEN,
+    APPLIANCE_WASHER,
     CHANNELS,
     FAULT_DROPOUTS,
     FAULT_FLAPPING,
@@ -914,7 +916,9 @@ def _activities(
     A pad gives each side's time in bed (``in_bed_left``, ``in_bed_right``)
     and when anyone was lying awake (``in_bed_awake``), the evenings a PIR
     can't see. A hob gives when the cook was in the kitchen (``cooking``)
-    and each dinner's whole spell, steps out included (``cooking_spell``).
+    and each dinner's whole spell, steps out included (``cooking_spell``). A
+    washer or dryer gives when someone was in the room with it
+    (``laundry``), which is not when it was running.
     A seat gives the stays it was used in (``on_sofa``, ``in_chair``,
     ``on_toilet``). Anything else with an ``activity`` is tied to one label
     (a desk's ``work``), and nothing else has any.
@@ -931,10 +935,23 @@ def _activities(
         }
     if spec.model == MODEL_APPLIANCE:
         kinds = history.area.appliances
-        if index <= len(kinds) and kinds[index - 1] == APPLIANCE_HOB:
+        kind = kinds[index - 1] if index <= len(kinds) else None
+        if kind == APPLIANCE_HOB:
             return {
                 "cooking": _labelled_spans(history, "cooking"),
                 "cooking_spell": _cooking_spells(history),
+            }
+        if kind in (APPLIANCE_WASHER, APPLIANCE_DRYER):
+            return {
+                "laundry": _merge_spans(
+                    span
+                    for label in (
+                        household.LOADING,
+                        household.TO_DRYER,
+                        household.UNLOADING,
+                    )
+                    for span in _labelled_spans(history, label)
+                )
             }
         return {}
     if spec.activity is None:
@@ -976,6 +993,32 @@ def _hob_runs(
             on.append((moment, min(moment + burn, b)))
             moment += burn + timedelta(seconds=rng.uniform(10, 60))
     return on
+
+
+def _laundry_runs(
+    history: AreaHistory, kind: str, rng: random.Random
+) -> list[tuple[datetime, datetime]]:
+    """A washer or dryer's cycles, started when someone loads it.
+
+    The washer runs for 55 to 85 minutes from a minute after the stay where
+    it was loaded ends, the dryer for 70 to 100 minutes from a minute after
+    the wash is moved. Each is clear of the next visit (the household leaves
+    an hour and a half after a load before moving it and an hour and three
+    quarters after that), so a machine is always done before it is emptied,
+    with nobody in the room while it runs.
+    """
+    label, low, high = (
+        (household.LOADING, 55.0, 85.0)
+        if kind == APPLIANCE_WASHER
+        else (household.TO_DRYER, 70.0, 100.0)
+    )
+    return [
+        (
+            b + timedelta(minutes=1),
+            b + timedelta(minutes=1 + rng.uniform(low, high)),
+        )
+        for _, b in _labelled_spans(history, label)
+    ]
 
 
 def _appliance_runs(
@@ -1023,6 +1066,12 @@ def _appliance_runs(
             elif rng.random() < 0.75:
                 go = b + timedelta(minutes=rng.uniform(30, 90))
                 on.append((go, go + timedelta(minutes=rng.uniform(130, 160))))
+    elif kind in (APPLIANCE_WASHER, APPLIANCE_DRYER):
+        # Its own stream, so a machine doesn't shift anything the room draws.
+        wash_rng = random.Random(
+            f"{kind}:{seed}:{history.area.slug}:{index}:{history.start.isoformat()}"
+        )
+        on = _laundry_runs(history, kind, wash_rng)
     elif kind == APPLIANCE_HOB:
         # Its own stream, so a hob doesn't shift anything the kitchen draws.
         hob_rng = random.Random(

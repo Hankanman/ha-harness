@@ -49,6 +49,10 @@ KITCHEN = "kitchen"
 LIVING_ROOM = "living_room"
 BATHROOM = "bathroom"
 STUDY = "study"
+#: Where the washing machine and the dryer are, for a household that does its
+#: laundry (``Person.does_laundry``). Not in every profile: a profile without
+#: this area never gets a laundry stay.
+UTILITY = "utility"
 #: The parents' room. Named to match the ``house`` profile's single bedroom.
 PARENTS_BEDROOM = "bedroom"
 
@@ -162,6 +166,12 @@ class Person:
             step out of the kitchen once or twice for five to nine minutes
             (to lay the table, to see to the children), leaving the hob on.
             The kitchen is empty for those minutes, with a hob running.
+        does_laundry: Whether they do the family's washing on their days at
+            home (the school-run parent on Monday, Wednesday and Friday, the
+            other on Saturday): a visit to the ``UTILITY`` room to start the
+            washer, one to move the wash to the dryer an hour and a half
+            later, and one to take it out, with the room empty and a machine
+            running in between.
     """
 
     slug: str
@@ -174,6 +184,7 @@ class Person:
     dwell_minutes: dict[str, float] = field(default_factory=dict)
     bed_screen_minutes: float = 0.0
     steps_out_cooking: bool = False
+    does_laundry: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -1246,7 +1257,48 @@ def _shared_anchors(person: Person, ctx: DayContext) -> list[_Anchor]:
     cook = SCHOOL_RUN_PARENT if not ctx.weekend else OFFICE_PARENT
     if person.role == cook:
         anchors += _cooking_anchors(person, ctx)
+    if person.does_laundry:
+        anchors += _laundry_anchors(person, ctx)
     return anchors
+
+
+#: The labels of the three visits a wash takes (``_laundry_anchors``).
+LOADING = "loading the washer"
+TO_DRYER = "moving the wash to the dryer"
+UNLOADING = "unloading the dryer"
+
+
+def _laundry_anchors(person: Person, ctx: DayContext) -> list[_Anchor]:
+    """The three visits to the utility room on a washing day, or none.
+
+    The school-run parent washes on Monday, Wednesday and Friday and the
+    office parent on Saturday. They load the washer mid-morning, move the wash
+    to the dryer an hour and a half later and take it out an hour and
+    three-quarters after that, six minutes each (an anchor under five would
+    be dropped). The machines run in between with nobody there. Drawn from its
+    own stream, so nobody else's day changes; a visit that falls while the
+    person is out drops away, and the machine it would have started doesn't
+    run.
+    """
+    washes = (
+        ctx.weekday in (0, 2, 4)
+        if person.role == SCHOOL_RUN_PARENT
+        else ctx.weekday == 5
+        if person.role == OFFICE_PARENT
+        else False
+    )
+    if not washes or ctx.bank_holiday or ctx.trip is not None:
+        return []
+    rng = random.Random(f"laundry:{ctx.day.isoformat()}:{person.slug}")
+    load = (9.5 if not ctx.weekend else 10.0) + rng.uniform(-0.25, 0.5)
+    visit = 0.1
+    move = load + visit + 1.6
+    unload = move + visit + 1.75
+    return [
+        _Anchor(load, load + visit, UTILITY, LOADING),
+        _Anchor(move, move + visit, UTILITY, TO_DRYER),
+        _Anchor(unload, unload + visit, UTILITY, UNLOADING),
+    ]
 
 
 #: The label of a stay stepped out of the kitchen with the hob still on.

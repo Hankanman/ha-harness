@@ -157,6 +157,7 @@ adds it in all three places.
 | `couple-desk-nopir` | `couple-desk` without the Office's PIR: the desk (`binary_sensor.office_desk_1`) and one room-wide mmWave (`office_mmwave_1`), so no PIR-kind channel exists. The mmWave's phantom detections in the empty room (about 650 in 180 days) are most of its onsets, so the desk is on at about one in five of them. |
 | `couple-desk-nopir-steady` | `couple-desk-nopir` with a phantom-free mmWave (`office_mmwave_steady_1`, channel `mmwave_steady`): the desk is on at about half of the mmWave's onsets (three in four of the work stays', the rest being the dog, which it still sees, and the Office used outside work). |
 | `family-pads` | `family` with a pressure pad under each side of the parents' bed (`binary_sensor.bedroom_bed_pad_1` left, `_2` right), and the parents lying in bed awake on a tablet for about 45 minutes before sleep. The household's evenings change with it, so the other rooms are not `family`'s byte for byte. |
+| `family-laundry` | `family` with a utility room off the kitchen (`utility`): a PIR (`binary_sensor.utility_motion_1`), a washing machine (`utility_appliance_1`) and a dryer (`utility_appliance_2`), device class power. A parent washes on their days at home (the school-run parent Monday, Wednesday and Friday, the other on Saturday): loads the washer mid-morning, moves the wash to the dryer an hour and a half later and takes it out an hour and three quarters after that, six minutes a visit. The machines run (55-85 min and 70-100 min) with nobody in the room. The parents' days change with it, so the rooms they use and the study are not `family`'s byte for byte; the children's bedrooms and the loft are. |
 | `family-seats` | `family` with pressure sensors on seats: the living room sofa (`binary_sensor.living_room_sofa_1`), the bathroom's toilet seat (`bathroom_toilet_seat_1`) and the kitchen's dining chair (`kitchen_chair_1`). Each is on for a few minutes at a time while someone sits and covers only part of a stay. Every other sensor and room is `family`'s byte for byte. |
 | `family-hob` | `family` with a hob in the kitchen (`binary_sensor.kitchen_appliance_4`, device class power): its element cycles on for 20 s to 2 min and off for 10 to 60 s through the forty minutes of cooking before dinner, while the cook (Alex on weekends, Sam on weekdays) steps out to the living room once or twice for five to nine minutes, leaving it going. The cooks' evenings change with it, so the rooms they use (kitchen, living room, hallway, bathroom, bedroom) are not `family`'s byte for byte; the children's rooms and the study are. |
 | `family-mmwave-stuck` | `family` with the living room mmWave (`binary_sensor.living_room_mmwave_1`) stuck on for two to eight hours about every third day, empty room or not. Everything else is `family` byte for byte. |
@@ -557,7 +558,9 @@ and `in_bed_right` (each side's time in bed, asleep or awake) and
 hob `cooking` (the cook in the kitchen) and `cooking_spell` (each dinner's
 whole spell, steps out included, so the kitchen is empty for part of it); and
 for seats `on_sofa`, `in_chair` and `on_toilet` (the whole stays the seat was
-used in, not just the bursts it was on for). Read them with `harness.score.read_truth`, which returns
+used in, not just the bursts it was on for); and for a washer or dryer
+`laundry` (when someone was in the utility room, which is not when a machine
+was running: that is with nobody there). Read them with `harness.score.read_truth`, which returns
 `Truth.covered`, `.occupied` (by area name) and `.activities` (by
 `(area name, kind)`), and skips any record type it doesn't know. A sensor's own
 on-spans are not in the truth; they are in the recorder. A grader works out

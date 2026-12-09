@@ -73,6 +73,10 @@ APPLIANCE_SCREEN = "screen"
 #: A hob: its element cycles on and off every minute or so while someone is
 #: cooking (``history._appliance_runs``), however often they step out.
 APPLIANCE_HOB = "hob"
+#: A washing machine and a tumble dryer: on for a cycle after someone loads
+#: them, with nobody in the room (``history._appliance_runs``).
+APPLIANCE_WASHER = "washer"
+APPLIANCE_DRYER = "dryer"
 #: Environmental physics (``environment.py``), with a household: CO2 that
 #: builds and clears, heating-led temperature, shower-led humidity, and
 #: daylight plus room lights.
@@ -1334,6 +1338,46 @@ PROFILES["couple-pads"] = _with_area(
     "(bedroom_bed_pad_1 left, _2 right). The nurse's night shifts leave the "
     "other side to sleep alone; both lie awake on a tablet before sleep.",
     household=_in_bed_awake(COUPLE, 40.0, "priya", "tom"),
+)
+
+# A utility room off the kitchen with a washing machine and a dryer
+# (binary_sensor.utility_appliance_1 and _2, device class power) and a PIR.
+# On washing days (the school-run parent Monday, Wednesday and Friday, the
+# other parent Saturday) someone loads the washer mid-morning, moves the wash
+# to the dryer an hour and a half later and takes it out an hour and three
+# quarters after that, six minutes each; the machines run in between with
+# nobody there, so an appliance on never means the room is occupied. The two
+# parents' washing days change their days, so the rooms they use, and the
+# study one of them works in, differ from `family`'s, as in `family-hob`; the
+# children's bedrooms and the loft don't.
+_UTILITY = AreaSpec(
+    slug="utility",
+    name="Utility Room",
+    purpose="working",
+    volume_m3=9.0,
+    floor="ground_floor",
+    channels={"motion": 1, "appliance": 2},
+    adjacent=("kitchen",),
+    appliances=(APPLIANCE_WASHER, APPLIANCE_DRYER),
+)
+PROFILES["family-laundry"] = replace(
+    PROFILES["family"],
+    name="family-laundry",
+    description=(
+        "The family profile with a utility room off the kitchen: a PIR "
+        "(utility_motion_1), a washing machine (utility_appliance_1) and a "
+        "dryer (utility_appliance_2). A parent loads the washer, moves the "
+        "wash to the dryer and takes it out on washing days; the machines "
+        "run in between with the room empty."
+    ),
+    areas=(*PROFILES["family"].areas, _UTILITY),
+    household=replace(
+        FAMILY,
+        people=tuple(
+            replace(p, does_laundry=True) if p.slug in ("alex", "sam") else p
+            for p in FAMILY.people
+        ),
+    ),
 )
 
 # A hob in the family's kitchen, a fourth appliance after the kettle, oven and
