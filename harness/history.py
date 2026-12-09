@@ -48,6 +48,7 @@ from .profiles import (
     CHANNELS,
     FAULT_DROPOUTS,
     FAULT_FLAPPING,
+    FAULT_LOSES_PRESENCE,
     FAULT_SILENT,
     FAULT_STUCK,
     FAULT_TIMER,
@@ -1130,6 +1131,29 @@ def _flapping(runs: list[Run], history: AreaHistory, rng: random.Random) -> list
     return _alternating(kept, history.start, history.end)
 
 
+def _loses_presence(
+    runs: list[Run], history: AreaHistory, rng: random.Random
+) -> list[Run]:
+    """Quiet spells of two to ten minutes inside occupied stretches.
+
+    About one every other hour of occupied time, so a long evening in the
+    room has a few and a quick visit usually none. Only what the sensor was
+    reporting is removed: nothing is added, so it never comes on in an empty
+    room.
+    """
+    rate = 0.5 / 3600.0
+    quiet: list[tuple[datetime, datetime]] = []
+    for occupied in history.occupied:
+        moment = occupied.start + timedelta(seconds=rng.expovariate(rate))
+        while moment < occupied.end:
+            length = timedelta(minutes=rng.uniform(2.0, 10.0))
+            quiet.append((moment, min(moment + length, occupied.end)))
+            moment += length + timedelta(seconds=rng.expovariate(rate))
+    active = [(r.start, r.end) for r in runs if r.active]
+    kept = _intersect_spans(active, _complement(quiet, history.start, history.end))
+    return _alternating(kept, history.start, history.end)
+
+
 def _lock_runs(
     spec: ChannelSpec, history: AreaHistory, rng: random.Random
 ) -> list[Run]:
@@ -1417,6 +1441,9 @@ def _generate_sensor(
         sensor.states = []
     elif fault == FAULT_FLAPPING:
         sensor.runs = _flapping(sensor.runs, history, fault_rng)
+        sensor.states = []
+    elif fault == FAULT_LOSES_PRESENCE:
+        sensor.runs = _loses_presence(sensor.runs, history, fault_rng)
         sensor.states = []
     elif fault == FAULT_TIMER:
         sensor.runs, sensor.states = _switched_on(

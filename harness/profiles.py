@@ -543,6 +543,10 @@ FAULT_STUCK = "stuck"
 #: Flaps on and off every few seconds for a few minutes, a couple of times
 #: a day (interference, a failing contact).
 FAULT_FLAPPING = "flapping"
+#: Reports nobody there for a few minutes at a time while the room is
+#: occupied, about every other hour (an mmWave that loses someone sitting
+#: still, or a flaky link). It never comes on when the room is empty.
+FAULT_LOSES_PRESENCE = "loses_presence"
 
 #: Also comes on by itself at fixed times every day, whoever is home (a TV
 #: or radio on a timer): on top of its own use, for ``TIMER_SPANS``. What
@@ -1223,6 +1227,32 @@ PROFILES["couple-pads"] = _with_area(
     "(bedroom_bed_pad_1 left, _2 right). The nurse's night shifts leave the "
     "other side to sleep alone; both lie awake on a tablet before sleep.",
     household=_in_bed_awake(COUPLE, 40.0, "priya", "tom"),
+)
+
+# A flaky mmWave in the family's living room, the room with the longest
+# stays. Its PIRs (living_room_motion_1, _2) are untouched, so they show what
+# the mmWave got wrong. The rest of the house is `family`'s byte for byte.
+_FAMILY_LIVING_ROOM = PROFILES["family"].area("living_room")
+PROFILES["family-mmwave-stuck"] = _with_area(
+    "family",
+    replace(
+        _FAMILY_LIVING_ROOM,
+        faults=(*_FAMILY_LIVING_ROOM.faults, Fault("mmwave", 1, FAULT_STUCK)),
+    ),
+    "family-mmwave-stuck",
+    "The family profile with the living room mmWave (living_room_mmwave_1) "
+    "stuck on for two to eight hours about every third day, empty room or not.",
+)
+PROFILES["family-mmwave-drops"] = _with_area(
+    "family",
+    replace(
+        _FAMILY_LIVING_ROOM,
+        faults=(*_FAMILY_LIVING_ROOM.faults, Fault("mmwave", 1, FAULT_LOSES_PRESENCE)),
+    ),
+    "family-mmwave-drops",
+    "The family profile with the living room mmWave (living_room_mmwave_1) "
+    "reporting nobody there for two to ten minutes, about every other hour "
+    "the room is occupied.",
 )
 
 DEFAULT_PROFILE = "house"

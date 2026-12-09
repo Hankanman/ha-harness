@@ -155,6 +155,8 @@ adds it in all three places.
 | `family-desk-nopir` | `family-desk` without the Study's PIR: the desk and one room-wide mmWave, as in a real Study. About a quarter of the mmWave's onsets in a work stay have nothing else on, the case that a partial-coverage sensor vetoing a lone onset (#798) fails. |
 | `couple-desk` | `couple` with the same desk in the Office (`binary_sensor.office_desk_1`), where the partner works from home every weekday: a dense run of work stays. |
 | `family-pads` | `family` with a pressure pad under each side of the parents' bed (`binary_sensor.bedroom_bed_pad_1` left, `_2` right), and the parents lying in bed awake on a tablet for about 45 minutes before sleep. The household's evenings change with it, so the other rooms are not `family`'s byte for byte. |
+| `family-mmwave-stuck` | `family` with the living room mmWave (`binary_sensor.living_room_mmwave_1`) stuck on for two to eight hours about every third day, empty room or not. Everything else is `family` byte for byte. |
+| `family-mmwave-drops` | `family` with the same mmWave reporting nobody there for two to ten minutes, about every other hour the room is occupied. Everything else is `family` byte for byte. |
 | `couple-pads` | `couple` with the same pair of pads. The bedroom has a PIR and no mmWave, so only the pad sees a sleeper, and the nurse's night shifts leave the other side to sleep alone. |
 
 Profiles live in `harness/profiles.py`. Adding one is a `Profile` entry in
@@ -360,8 +362,9 @@ are on floors (ground, first, loft).
 | `silent` | Never fires; seeded idle all along. | hallway door 2 |
 | `offline` | Unavailable from the start; turn on its `_online` helper to bring it back. | bedroom window |
 | `dropouts` | Drops off the network for half a minute to ten minutes, a couple of times a day. | kitchen motion 2 (and in `family`) |
-| `stuck` | Sticks on for hours every few days. | living room appliance 2; in `family`, the kitchen dishwasher (appliance 3) |
+| `stuck` | Sticks on for hours every few days. | living room appliance 2; in `family`, the kitchen dishwasher (appliance 3); `family-mmwave-stuck`: living room mmWave |
 | `flapping` | Bursts of on/off every few seconds for a few minutes, a couple of times a day. | bathroom door |
+| `loses_presence` | Reports nobody there for two to ten minutes at a time, about every other hour the room is occupied. It only removes what the sensor reported, so it never comes on in an empty room. | `family-mmwave-drops`: living room mmWave |
 | `timer` | Also comes on by itself 09:30–11:00 and 13:30–15:00 every day, whoever is home: a TV on a timer, for away mode to see through. | `family` only: living room media |
 
 A fault draws from its own random stream, so faulting a sensor leaves every
