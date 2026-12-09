@@ -33,6 +33,11 @@ dependencies = [
   "home-assistant-intents==2026.12.1",
   "gazetteer-matcher==1.1.0",
   "mutagen==1.48.1",
+  # hassio's: analytics, voice_support and the frontend's service list import it.
+  "aiohasupervisor==0.11.0",
+  # The onboarding screen loads these two integrations' config flows.
+  "radios==2.0.1",
+  "PyMetno==0.14.0",
   "ha-ffmpeg==3.2.2",
   "pymicro-vad==1.0.1",
   "pyspeex-noise==1.0.2",

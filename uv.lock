@@ -53,6 +53,20 @@ wheels = [
 ]
 
 [[package]]
+name = "aiohasupervisor"
+version = "0.11.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "aiohttp" },
+    { name = "mashumaro" },
+    { name = "orjson" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/8b/8c/9bf8847aa67e08fc89a570abf19895eac89d2bb66ac47924ba7526caf33b/aiohasupervisor-0.11.0.tar.gz", hash = "sha256:e53651e335c2a016aef53b633958415ecc60861b0a1464a756d20c891fa398f3", size = 75426, upload-time = "2026-11-10T18:34:03.117Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/f9/da/6f2e383e39b4c7166a3a42fe76209dc44f9e885f31bb167815647293ebce/aiohasupervisor-0.11.0-py3-none-any.whl", hash = "sha256:7afdfe309f3a1204aee450160845dc79cbc145ad40a976c76b153adf60e00b44", size = 56242, upload-time = "2026-11-10T18:34:01.42Z" },
+]
+
+[[package]]
 name = "aiohttp"
 version = "3.14.5"
 source = { registry = "https://pypi.org/simple" }
@@ -1141,6 +1155,7 @@ name = "ha-harness"
 version = "2026.12.1"
 source = { editable = "." }
 dependencies = [
+    { name = "aiohasupervisor" },
     { name = "freezegun" },
     { name = "gazetteer-matcher" },
     { name = "gtts" },
@@ -1151,10 +1166,12 @@ dependencies = [
     { name = "homeassistant" },
     { name = "infrared-protocols" },
     { name = "mutagen" },
+    { name = "pymetno" },
     { name = "pymicro-vad" },
     { name = "pyspeex-noise" },
     { name = "pytest-homeassistant" },
     { name = "pyturbojpeg" },
+    { name = "radios" },
     { name = "rf-protocols" },
     { name = "unicode-rbnf" },
 ]
@@ -1167,6 +1184,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "aiohasupervisor", specifier = "==0.11.0" },
     { name = "freezegun", specifier = ">=1.5.5" },
     { name = "gazetteer-matcher", specifier = "==1.1.0" },
     { name = "gtts", specifier = "==2.5.4" },
@@ -1177,10 +1195,12 @@ requires-dist = [
     { name = "homeassistant", specifier = "==2026.12.1" },
     { name = "infrared-protocols", specifier = "==10.9.0" },
     { name = "mutagen", specifier = "==1.48.1" },
+    { name = "pymetno", specifier = "==0.14.0" },
     { name = "pymicro-vad", specifier = "==1.0.1" },
     { name = "pyspeex-noise", specifier = "==1.0.2" },
     { name = "pytest-homeassistant", specifier = "==2026.12.1" },
     { name = "pyturbojpeg" },
+    { name = "radios", specifier = "==2.0.1" },
     { name = "rf-protocols", specifier = "==4.3.0" },
     { name = "unicode-rbnf" },
 ]
@@ -2101,6 +2121,20 @@ crypto = [
 ]
 
 [[package]]
+name = "pymetno"
+version = "0.14.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "aiohttp" },
+    { name = "async-timeout" },
+    { name = "xmltodict" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/c1/b7/4477aa350d4f2397ba298141f26690d2bae556e49b7139e39713bd675536/pymetno-0.14.0.tar.gz", hash = "sha256:e2c7dc6163ace920103545d0ee02fe84c435b890e0952e42f4e1bf53372cf4bb", size = 16173, upload-time = "2026-11-12T18:05:06.601Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/07/5c/288d7e7c516bf40c86513cdb741a1e1bc4b9836e7b6117f88f2586264337/pymetno-0.14.0-py3-none-any.whl", hash = "sha256:98d78351ede253df7282706c607be5b43f256ff7da1305748e9b27ae9f00b9e3", size = 9236, upload-time = "2026-11-12T18:05:05.624Z" },
+]
+
+[[package]]
 name = "pymicro-vad"
 version = "1.0.1"
 source = { registry = "https://pypi.org/simple" }
@@ -2429,6 +2463,25 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/da/92/1446574745d74df0c92e6aa4a7b0b3130706a4142b2d1a5869f2eaa423c6/pyyaml-6.0.3-cp314-cp314t-musllinux_1_2_x86_64.whl", hash = "sha256:16249ee61e95f858e83976573de0f5b2893b3677ba71c9dd36b9cf8be9ac6d65", size = 829923, upload-time = "2025-09-25T21:32:54.537Z" },
     { url = "https://files.pythonhosted.org/packages/f0/7a/1c7270340330e575b92f397352af856a8c06f230aa3e76f86b39d01b416a/pyyaml-6.0.3-cp314-cp314t-win_amd64.whl", hash = "sha256:4ad1906908f2f5ae4e5a8ddfce73c320c2a1429ec52eafd27138b7f1cbe341c9", size = 174062, upload-time = "2025-09-25T21:32:55.767Z" },
     { url = "https://files.pythonhosted.org/packages/f1/12/de94a39c2ef588c7e6455cfbe7343d3b2dc9d6b6b2f40c4c6565744c873d/pyyaml-6.0.3-cp314-cp314t-win_arm64.whl", hash = "sha256:ebc55a14a21cb14062aa4162f906cd962b28e2e9ea38f9b4391244cd8de4ae0b", size = 149341, upload-time = "2025-09-25T21:32:56.828Z" },
+]
+
+[[package]]
+name = "radios"
+version = "2.0.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "aiodns" },
+    { name = "aiohttp" },
+    { name = "awesomeversion" },
+    { name = "mashumaro" },
+    { name = "orjson" },
+    { name = "probatio" },
+    { name = "pycares" },
+    { name = "yarl" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/a5/32/79eacd1009b80a47b2f0f336f79d9efbc7fefb0108fe407d0df4652ebd96/radios-2.0.1.tar.gz", hash = "sha256:78a2ce349787e47d203fbd429f4f089e2db77314a7872eb6cb8e91c69ebd53ac", size = 73154, upload-time = "2026-10-04T09:25:14.838Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/63/34/c882de19b70f80718b4a87f98f82c881a325c8f572188afe0914c002679b/radios-2.0.1-py3-none-any.whl", hash = "sha256:97229f6fdf3242626d2b93ef57f0a214c7b11f032ba56cd1201a0ed65e9bc723", size = 140882, upload-time = "2026-10-04T09:25:13.471Z" },
 ]
 
 [[package]]
@@ -3012,6 +3065,15 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/9b/5a/db5b75cf82b834963d4440e23ea0d6ecbd06d788d4f2b854ef0eec48376a/winrt_windows_storage_streams-4!10.0.28000.2957.tar.gz", hash = "sha256:6284341b4b01ab872007def0b8d29bf30d84d46f6922f6e42be1d738d6bf2ff7", size = 16649, upload-time = "2026-10-31T23:45:47.22Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/d5/8d/0fc70dedc79e36acab9aff05cdceb112a7512176f901ee37f6e522dfbfad/winrt_windows_storage_streams-4!10.0.28000.2957-py3-none-any.whl", hash = "sha256:e113832320f2e7f8b09cedfb400cb7eaf0ac769ad1f2038ddbe88801497916c4", size = 18829, upload-time = "2026-10-31T23:41:34.224Z" },
+]
+
+[[package]]
+name = "xmltodict"
+version = "1.1.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/54/61/b6c2324063fb38759ba39902b4e534ed56aae81f19adc5a8c2cfe41dac86/xmltodict-1.1.1.tar.gz", hash = "sha256:3a039b00d42d599c1d558cfde30e53b803f3cb4328631b56cd2b154f86998445", size = 34043, upload-time = "2026-12-08T23:48:49.678Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/47/9d/7ebe9cb05267a65a8217f724aea0e50071a084402e6e0f76f51434d94c2e/xmltodict-1.1.1-py3-none-any.whl", hash = "sha256:6bf5d7f787c3faa3d6925421162bc403bc8bc8294a915cbf710b23f3b7beed96", size = 14959, upload-time = "2026-12-08T23:48:48.533Z" },
 ]
 
 [[package]]
