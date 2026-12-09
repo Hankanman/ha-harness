@@ -22,7 +22,7 @@ for any integration at all.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
 import json
 from pathlib import Path
@@ -70,13 +70,39 @@ class TruthLog:
         """Record that ``area`` was occupied over ``[start, end)``."""
         self._write({"area": area, "span": [start.isoformat(), end.isoformat()]})
 
+    def activity(self, area: str, kind: str, start: datetime, end: datetime) -> None:
+        """Record that someone in ``area`` was doing ``kind`` over ``[start, end)``.
+
+        Written nested, with no top-level ``area`` or ``span``, so a reader
+        that predates activities can't take it for occupancy.
+        """
+        self._write(
+            {
+                "activity": {
+                    "kind": kind,
+                    "area": area,
+                    "span": [start.isoformat(), end.isoformat()],
+                }
+            }
+        )
+
 
 @dataclass(slots=True)
 class Truth:
-    """What the harness drove: the covered time, and each area's occupancy."""
+    """What the harness drove: the covered time, and each area's occupancy.
+
+    Attributes:
+        covered: The time the truth covers.
+        occupied: Each area's occupied spans, by area name.
+        activities: When someone was doing an activity in an area, keyed
+            ``(area name, kind)``, e.g. ``("Study", "work")``: the stays a
+            partial-coverage sensor (a PC in use) is tied to. Empty for
+            profiles without one.
+    """
 
     covered: list[Span]
     occupied: dict[str, list[Span]]
+    activities: dict[tuple[str, str], list[Span]] = field(default_factory=dict)
 
 
 def merge(spans: Iterable[Span]) -> list[Span]:
@@ -144,6 +170,7 @@ def read_truth(path: Path) -> Truth:
     # (the next run) adds time back.
     covered: list[Span] = []
     occupied: dict[str, list[Span]] = {}
+    activities: dict[tuple[str, str], list[Span]] = {}
     for line in path.read_text(encoding="utf-8").splitlines():
         if not line.strip():
             continue
@@ -162,14 +189,26 @@ def read_truth(path: Path) -> Truth:
             occupied = {
                 area: subtract(merge(spans), hole) for area, spans in occupied.items()
             }
-        else:
+            activities = {
+                key: subtract(merge(spans), hole) for key, spans in activities.items()
+            }
+        elif "activity" in record:
+            detail = record["activity"]
+            a, b = detail["span"]
+            activities.setdefault((detail["area"], detail["kind"]), []).append(
+                (datetime.fromisoformat(a), datetime.fromisoformat(b))
+            )
+        elif "area" in record and "span" in record:
             a, b = record["span"]
             occupied.setdefault(record["area"], []).append(
                 (datetime.fromisoformat(a), datetime.fromisoformat(b))
             )
+        # Anything else is a record type from a newer harness: not ours to
+        # read, and not occupancy.
     return Truth(
         covered=covered,
         occupied={area: merge(spans) for area, spans in occupied.items()},
+        activities={key: merge(spans) for key, spans in activities.items()},
     )
 
 

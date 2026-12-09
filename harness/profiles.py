@@ -45,6 +45,10 @@ MODEL_WIFI = "wifi"
 MODEL_DOOR = "door"
 MODEL_APPLIANCE = "appliance"
 MODEL_MEDIA = "media"
+#: A sensor that covers only part of a stay: a PC in use at a desk, on while
+#: the person is seated at it and off while they stand, fidget or do something
+#: else (``history._desk_runs``). With a household; a chain without.
+MODEL_DESK = "desk"
 
 #: Floors an area can be on: id -> (name, level).
 FLOORS: dict[str, tuple[str, int]] = {
@@ -159,6 +163,13 @@ class ChannelSpec:
             few.
         extra_states: Other idle states the helper offers (a blind is
             ``closed`` or ``open``).
+        activity: The household activity (a segment label such as ``"work"``)
+            a partial-coverage sensor is tied to. Its stays are written to the
+            truth as ``activity`` records so a grader can tell "at the desk
+            with the sensor off" from "not at the desk".
+        onset_share: For ``MODEL_DESK``, the chance the sensor is on at the
+            start of a stay. The first on of a stay it missed comes late, if
+            at all.
     """
 
     domain: str
@@ -182,6 +193,8 @@ class ChannelSpec:
     phantoms_per_hour: float = 0.0
     sleeper_dropouts_per_hour: float = 0.0
     extra_states: tuple[str, ...] = ()
+    activity: str | None = None
+    onset_share: float = 1.0
 
     @property
     def is_numeric(self) -> bool:
@@ -273,6 +286,22 @@ CHANNELS: dict[str, ChannelSpec] = {
         p_active_occupied=0.3,
         p_active_empty=0.06,
         mean_active_minutes=25.0,
+    ),
+    # A PC-in-use sensor: a presence channel that covers only part of the
+    # time someone is working. It is on at 72% of the starts of a stay, and
+    # while on-task it alternates seated blocks (about half an hour) with
+    # time off it (standing, fidgeting, a call): 75% of the time, so gaps
+    # of about ten minutes. It clears two minutes after they leave, the time
+    # a lock screen takes. Tuned on a real Study (#798).
+    "desk": ChannelSpec(
+        domain="binary_sensor",
+        device_class="occupancy",
+        model=MODEL_DESK,
+        activity="work",
+        onset_share=0.72,
+        p_active_occupied=0.75,
+        mean_active_minutes=30.0,
+        release_seconds=120.0,
     ),
     "door": ChannelSpec(
         domain="binary_sensor",
@@ -1052,6 +1081,78 @@ PROFILES["couple-nosleep"] = replace(
         COUPLE,
         people=tuple(replace(person, sleep_sensor=None) for person in COUPLE.people),
     ),
+)
+
+# The family's Study with a PC-in-use sensor beside a room-wide mmWave, the
+# set-up that showed a partial-coverage sensor vetoing a lone mmWave onset
+# (#798). The mmWave is the ordinary 30 s one, not the family's slow one. Every
+# other room is the family's, byte for byte: the desk draws from its own
+# stream, and each area has its own.
+_STUDY_CHANNELS = {
+    "motion": 1,
+    "mmwave": 1,
+    "appliance": 1,
+    "door": 1,
+    "illuminance": 1,
+    "power": 1,
+    "desk": 1,
+}
+_STUDY_DESK = replace(_STUDY, channels=_STUDY_CHANNELS)
+# The same room as Seb's: no separate PIR, so the mmWave is the only
+# room-wide sensor.
+_STUDY_DESK_NO_PIR = replace(
+    _STUDY,
+    channels={
+        name: count for name, count in _STUDY_CHANNELS.items() if name != "motion"
+    },
+)
+
+
+def _with_area(base: str, area: AreaSpec, name: str, description: str) -> Profile:
+    """Profile ``base`` with the area of ``area``'s slug swapped for ``area``."""
+    profile = PROFILES[base]
+    return replace(
+        profile,
+        name=name,
+        description=description,
+        areas=tuple(area if a.slug == area.slug else a for a in profile.areas),
+    )
+
+
+PROFILES["family-desk"] = _with_area(
+    "family",
+    _STUDY_DESK,
+    "family-desk",
+    "The family profile with a PC-in-use sensor at the Study desk, on at "
+    "72% of work stays' starts and off while they stand or fidget, beside "
+    "the PIR and a short-delay mmWave. The parent who works there does so "
+    "about two weekdays in five.",
+)
+PROFILES["family-desk-nopir"] = _with_area(
+    "family",
+    _STUDY_DESK_NO_PIR,
+    "family-desk-nopir",
+    "family-desk without the Study's PIR: the PC-in-use sensor and one "
+    "room-wide mmWave, as in a real Study.",
+)
+# The couple's Office, where Tom works every weekday: the same desk beside the
+# Office's combined PIR and mmWave, for a dense run of work stays.
+PROFILES["couple-desk"] = _with_area(
+    "couple",
+    replace(
+        PROFILES["couple"].area("office"),
+        channels={
+            "motion": 1,
+            "mmwave": 1,
+            "appliance": 1,
+            "door": 1,
+            "power": 1,
+            "desk": 1,
+        },
+    ),
+    "couple-desk",
+    "The couple profile with a PC-in-use sensor at the Office desk, where "
+    "the partner works from home every weekday.",
 )
 
 DEFAULT_PROFILE = "house"

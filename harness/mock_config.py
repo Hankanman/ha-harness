@@ -55,6 +55,7 @@ DEVICE_MODELS: dict[str, str] = {
     "mmwave_slow": "mmWave presence sensor",
     "media": "TV",
     "appliance": "Smart plug",
+    "desk": "PC in use",
     "door": "Contact sensor",
     "window": "Contact sensor",
     "custom_binary": "Generic binary sensor",

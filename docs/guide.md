@@ -151,6 +151,9 @@ adds it in all three places.
 | `house` | Five adjacent areas covering every purpose, lived in by the [household](#the-household). The default. |
 | `showcase` | The house with misbehaving sensors, for the Occupancy page (see [Faults](#faults)): one never fires, one is offline (turn on `input_boolean.mock_bedroom_window_1_online` to bring it back), one drops out, one sticks on and one flaps. Pair with `--days 30` and `simulate`. |
 | `family` | Nine areas, one for every room the household uses (the three children's bedrooms and the study as well), with away mode pointed at the household's vacation switch. |
+| `family-desk` | `family` with a [PC-in-use sensor](#what-the-sensors-do) (`binary_sensor.study_desk_1`) at the Study desk, beside the PIR and a 30 s mmWave (`study_mmwave_1`) in place of the slow one. Every other room is `family`'s, byte for byte. The parent who works there does so about two weekdays in five. |
+| `family-desk-nopir` | `family-desk` without the Study's PIR: the desk and one room-wide mmWave, as in a real Study. About a quarter of the mmWave's onsets in a work stay have nothing else on, the case that a partial-coverage sensor vetoing a lone onset (#798) fails. |
+| `couple-desk` | `couple` with the same desk in the Office (`binary_sensor.office_desk_1`), where the partner works from home every weekday: a dense run of work stays. |
 
 Profiles live in `harness/profiles.py`. Adding one is a `Profile` entry in
 `PROFILES`; adding a sensor class is a `ChannelSpec` in `CHANNELS`; a
@@ -261,6 +264,16 @@ presence sensors. The harness models each as the hardware behaves:
 - **mmWave with a long unoccupied delay** (`mmwave_slow`): the same, holding
   the room for ten minutes after it empties, as users set to stop lights
   going off on them (#697).
+- **PC in use** (`desk`, device class `occupancy`): a presence channel that
+  covers only part of a stay. Only during stays labelled "work", it is on at
+  the start of 72% of them (within 15 s) and otherwise comes on at least five
+  minutes in, if at all. While on-task it alternates seated blocks (about 30
+  minutes) with time off the desk, standing or fidgeting or on a call, about
+  25% of the time, and it clears two minutes after they leave. The room's
+  PIR and mmWave see them throughout, which is the point: it is on while the
+  room is occupied only some of the time. Tune it with `onset_share`,
+  `p_active_occupied`, `mean_active_minutes` and `release_seconds` on its
+  `ChannelSpec`. `family-desk`, `family-desk-nopir` and `couple-desk` carry it.
 
 mmWave is where real homes put it: the living room (alongside its PIRs),
 the bathroom (where a shower screen blinds the PIR, #676), the parents'
@@ -502,6 +515,16 @@ and `--until`, so they live identical histories.
 The truth is written as it is driven, to the instance's `truth.jsonl`: by the
 backfill, and by the real-time simulation (not at `--speed`). The other side
 comes from the recorder. Only time both cover is scored.
+
+One line per record: `{"window": [...]}` (the time covered), `{"gap": [...]}`
+(time not driven), `{"area": "Study", "span": [...]}` (occupied), and, for an
+area with a partial-coverage sensor, `{"activity": {"kind": "work", "area":
+"Study", "span": [...]}}`: when someone was doing the activity the sensor is
+tied to. Read them with `harness.score.read_truth`, which returns
+`Truth.covered`, `.occupied` (by area name) and `.activities` (by
+`(area name, kind)`), and skips any record type it doesn't know. A sensor's own
+on-spans are not in the truth; they are in the recorder. A grader works out
+"sensor off while occupied" and "sensor on while empty" from the two.
 
 ## Things worth knowing
 

@@ -54,6 +54,7 @@ from .profiles import (
     MODEL_BUTTON,
     MODEL_CHAIN,
     MODEL_COVER,
+    MODEL_DESK,
     MODEL_DOOR,
     MODEL_LOCK,
     MODEL_MEDIA,
@@ -170,6 +171,9 @@ class AreaHistory:
         residents: The household, if the profile has one.
         pet: The pet's stays in this area. Never occupancy, but it trips
             motion sensors.
+        activities: When someone was doing an activity here (a segment
+            label such as ``"work"``), for each activity a partial-coverage
+            sensor in the area is tied to. Written to the truth.
         sensors: Per-sensor history.
         slot_occupied_seconds: Occupied seconds per ``(weekday, hour)`` slot.
         slot_total_seconds: Total seconds per ``(weekday, hour)`` slot.
@@ -188,6 +192,7 @@ class AreaHistory:
     people: dict[str, list[household.Segment]] = field(default_factory=dict)
     residents: household.Household | None = None
     pet: list[household.Segment] = field(default_factory=list)
+    activities: dict[str, list[tuple[datetime, datetime]]] = field(default_factory=dict)
     sensors: list[SensorHistory] = field(default_factory=list)
     slot_occupied_seconds: dict[tuple[int, int], float] = field(default_factory=dict)
     slot_total_seconds: dict[tuple[int, int], float] = field(default_factory=dict)
@@ -701,6 +706,67 @@ def _intersect_spans(
     return result
 
 
+#: The shortest a seated block or a time away from it lasts.
+DESK_MIN_SEATED = timedelta(minutes=2)
+DESK_MIN_AWAY = timedelta(minutes=1)
+#: A sensor that caught the start of a stay comes on within this long of it:
+#: the first mouse move or keystroke after sitting down. Short, because a
+#: room-wide sensor and the PC are on together at most real onsets; a lag of
+#: minutes would make the PC look off at nearly every one.
+DESK_ONSET_LAG_SECONDS = 15.0
+#: One that missed it stays off at least this long, so "on within five minutes
+#: of the start" is exactly the sensor having caught the onset.
+DESK_MISSED_MIN = timedelta(minutes=5)
+
+
+def _desk_runs(
+    spec: ChannelSpec, history: AreaHistory, rng: random.Random
+) -> list[Run]:
+    """A PC-in-use sensor: on while seated at a desk, not for the whole stay.
+
+    It is tied to an activity (``spec.activity``, ``"work"``): only during
+    stays labelled with it, so nothing at a weekend or in the evening. In a
+    stay it is on at the start with probability ``spec.onset_share``; the
+    rest it misses, and its first on comes after a gap, if the stay is long
+    enough. From there it alternates seated blocks (exponential, averaging
+    ``mean_active_minutes``) with time off the desk, standing, fidgeting or on
+    a call, sized so the on-task share of the stay is
+    ``p_active_occupied``. It clears ``release_seconds`` after the person
+    leaves, as a lock screen takes to.
+
+    The room's own occupancy sensors see him throughout, which is the point:
+    this one has gaps while he is still there.
+    """
+    stays = _labelled_spans(history, spec.activity) if spec.activity else []
+    share = min(max(spec.p_active_occupied, 0.01), 0.99)
+    seated_mean = spec.mean_active_minutes * 60.0
+    away_mean = seated_mean * (1.0 - share) / share
+    release = timedelta(seconds=spec.release_seconds)
+    detected: list[tuple[datetime, datetime]] = []
+    for a, b in stays:
+        if rng.random() < spec.onset_share:
+            moment = a + timedelta(seconds=rng.uniform(0, DESK_ONSET_LAG_SECONDS))
+        else:
+            moment = (
+                a
+                + DESK_MISSED_MIN
+                + timedelta(seconds=rng.expovariate(1.0 / away_mean))
+            )
+        while moment < b:
+            seated = max(
+                DESK_MIN_SEATED, timedelta(seconds=rng.expovariate(1.0 / seated_mean))
+            )
+            off = moment + seated
+            if off >= b:
+                detected.append((moment, b + release))
+                break
+            detected.append((moment, off))
+            moment = off + max(
+                DESK_MIN_AWAY, timedelta(seconds=rng.expovariate(1.0 / away_mean))
+            )
+    return _alternating(detected, history.start, history.end)
+
+
 def _appliance_runs(
     spec: ChannelSpec, history: AreaHistory, rng: random.Random, index: int
 ) -> list[Run]:
@@ -1139,6 +1205,7 @@ def _generate_sensor(
     rng: random.Random,
     fault: str | None = None,
     index: int = 1,
+    seed: int | str = 0,
 ) -> SensorHistory:
     """Generate one sensor's history conditioned on the area's occupancy.
 
@@ -1151,6 +1218,8 @@ def _generate_sensor(
         fault: A silent sensor stays idle throughout.
         index: 1-based index within the channel (an entrance's first door
             is its front door).
+        seed: The run's seed, for the sensors that draw from a stream of
+            their own.
 
     Returns:
         The sensor's generated history, including the correlation actually
@@ -1192,6 +1261,11 @@ def _generate_sensor(
         sensor.runs = _pir_runs(spec, history, rng)
     elif spec.model == MODEL_MMWAVE:
         sensor.runs = _mmwave_runs(spec, history, rng)
+    elif spec.model == MODEL_DESK and lived_in:
+        # Its own stream: adding a desk to a room leaves the room's other
+        # sensors as they were.
+        desk_rng = random.Random(f"desk:{seed}:{entity_id}:{history.start.isoformat()}")
+        sensor.runs = _desk_runs(spec, history, desk_rng)
     elif spec.model == MODEL_LOCK and lived_in:
         sensor.runs = _lock_runs(spec, history, rng)
     elif spec.model == MODEL_COVER and lived_in:
@@ -1356,8 +1430,14 @@ def generate(
                         rng,
                         area.fault(channel, index),
                         index,
+                        seed,
                     )
                 )
+        if people is not None:
+            for channel in area.channels:
+                activity = CHANNELS[channel].activity
+                if activity and activity not in history.activities:
+                    history.activities[activity] = _labelled_spans(history, activity)
 
         histories[area.slug] = history
     return histories

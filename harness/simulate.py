@@ -261,6 +261,9 @@ def plan(
         if truth is not None:
             for run in generated.occupied:
                 truth(area.name, run.start, run.end)
+            for kind, spans in generated.activities.items():
+                for a, b in spans:
+                    truth.activity(area.name, kind, a, b)
         # With a household the log follows people instead: rooms change
         # hands every few minutes, and who left the house says more.
         if profile.household is None:

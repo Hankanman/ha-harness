@@ -70,6 +70,8 @@ SECTIONS: dict[str, str] = {
     "mmwave_slow": "motion_sensors",
     "media": "media_devices",
     "appliance": "appliances",
+    # A PC in use is a presence channel that covers only part of a stay.
+    "desk": "motion_sensors",
     "door": "door_sensors",
     "window": "window_sensors",
     "custom_binary": "custom_binary_sensors",
