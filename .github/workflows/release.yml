@@ -33,6 +33,7 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: "3.14"
+          enable-cache: false
 
       - name: Look for a newer Home Assistant
         id: bump
