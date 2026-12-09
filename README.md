@@ -33,8 +33,10 @@ no prebuilt wheel for Python 3.14 yet, so installing needs a C++ compiler
 
 To work on the harness itself, clone it and run `scripts/setup.sh`. It checks
 for uv, Python 3.14.2+ and a compiler, offers to install whatever is missing
-(it asks first), builds the environment and checks that it works. `--check`
-only reports; `--yes` answers every question for you. Then use `uv run harness`.
+(it asks first), builds the environment and checks that it works, then offers
+to open the terminal UI, or just a shell with the environment activated.
+`--check` only reports; `--yes` answers every question for you and never opens
+anything. Without activating, use `uv run harness`.
 
 The [guide](https://github.com/Hankanman/ha-harness/blob/main/docs/guide.md)
 covers profiles, sources, plugins, backfill, snapshots, live simulation and

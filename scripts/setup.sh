@@ -9,6 +9,15 @@
 # Works on Linux and macOS (Windows: use WSL). Needs only bash and either curl
 # or wget; it installs the rest.
 
+# Sourcing this would run `exit` in your own shell and close your terminal, and
+# a script can't change its parent shell's environment anyway. Say so, safely.
+if [ "${BASH_SOURCE[0]:-}" != "$0" ]; then
+  echo "Run this script rather than sourcing it:  scripts/setup.sh" >&2
+  echo "It offers to open a shell with the virtual environment active at the end." >&2
+  # shellcheck disable=SC2317  # `return` only works when sourced, `exit` when run
+  return 1 2>/dev/null || exit 1
+fi
+
 set -euo pipefail
 
 # What the project needs. PYTHON_MIN must match requires-python in pyproject.toml
@@ -550,15 +559,74 @@ main() {
   fi
 
   verify
+  finish
+}
 
-  printf '\n%sAll set.%s Try:\n' "$GREEN$BOLD" "$RESET"
-  echo "    uv run harness tui                       the terminal UI"
-  echo "    uv run harness new --name dev            a bare instance"
-  echo "    uv run harness --help                    every command"
+# The command that activates the venv in the user's own shell.
+activate_hint() {
+  case "$(basename "${SHELL:-bash}")" in
+    fish) echo "source .venv/bin/activate.fish" ;;
+    csh | tcsh) echo "source .venv/bin/activate.csh" ;;
+    *) echo "source .venv/bin/activate" ;;
+  esac
+}
+
+# Open the user's shell with the venv active, first running the terminal UI if
+# asked. A script can't activate the venv in the shell that ran it, so start a
+# new one: `exit` returns to where they were.
+open_activated_shell() {
+  local with_tui=$1 shell=${SHELL:-}
+  [ -x "$shell" ] || shell=$(command -v bash)
+  export VIRTUAL_ENV="$PWD/.venv" VIRTUAL_ENV_PROMPT="ha-harness"
+  export PATH="$VIRTUAL_ENV/bin:$PATH"
+  unset PYTHONHOME
+  if [ "$with_tui" -eq 1 ]; then
+    harness tui || warn "The terminal UI exited with an error."
+  fi
+  info "Now in $(basename "$shell") with the virtual environment active. Type 'exit' to leave it."
+  exec "$shell" -i
+}
+
+# "Open the terminal UI (t), a shell (s), or neither (n)?" -> t, s or n.
+# Enter means the UI. Anything else asks again.
+choose_launch() {
+  local reply
+  while true; do
+    printf '  %s? Open the terminal UI now (t), just a shell with the virtual environment active (s), or neither (n)?%s [T/s/n] ' "$YELLOW" "$RESET" >&2
+    read -r reply || { echo n; return; }
+    case "$reply" in
+      "" | [Tt]*) echo t; return ;;
+      [Ss]*) echo s; return ;;
+      [Nn]*) echo n; return ;;
+      *) echo "    Please answer t, s or n." >&2 ;;
+    esac
+  done
+}
+
+finish() {
+  printf '\n%sAll set.%s\n' "$GREEN$BOLD" "$RESET"
   case ":${ORIGINAL_PATH:-$PATH}:" in
     *":$HOME/.local/bin:"*) ;;
-    *) [ -x "$HOME/.local/bin/uv" ] && info "uv lives in ~/.local/bin; open a new shell (or add it to PATH) to use it outside this script." ;;
+    *) [ -x "$HOME/.local/bin/uv" ] && info "uv lives in ~/.local/bin; a new shell may need it on PATH to find uv." ;;
   esac
+
+  # Only offer a shell to someone at a terminal who hasn't said --yes (which
+  # means unattended): never block a script or CI job on it.
+  if [ "$ASSUME_YES" -eq 0 ] && [ -t 0 ] && [ -t 1 ]; then
+    echo
+    case "$(choose_launch)" in
+      t) open_activated_shell 1 ;;
+      s) open_activated_shell 0 ;;
+    esac
+  fi
+
+  echo
+  echo "  To activate it in your shell:   $(activate_hint)"
+  echo "  Then:"
+  echo "      harness tui                  the terminal UI"
+  echo "      harness new --name dev       a bare instance"
+  echo "      harness --help               every command"
+  info "Without activating, put 'uv run' in front of any of them."
 }
 
 ORIGINAL_PATH=$PATH
