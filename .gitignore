@@ -6,3 +6,4 @@ instances/
 .ruff_cache/
 .coverage
 dist/
+.playwright-mcp/
