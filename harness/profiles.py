@@ -1340,6 +1340,31 @@ PROFILES["couple-pads"] = _with_area(
     household=_in_bed_awake(COUPLE, 40.0, "priya", "tom"),
 )
 
+# The family's bathroom as most homes have it: a PIR and a door, with no
+# mmWave to hold the room. Someone washing, bathing or sitting is still, so the
+# PIR goes quiet while they are in, and the door is shut behind them (about
+# nine stays in ten): the only thing saying someone is there is a closed door.
+# Only the bathroom's own sensors change (dropping the mmWave moves the
+# bathroom's random stream along), so every other room is `family`'s byte for
+# byte.
+_FAMILY_BATHROOM = PROFILES["family"].area("bathroom")
+PROFILES["family-bathroom-pir"] = _with_area(
+    "family",
+    replace(
+        _FAMILY_BATHROOM,
+        channels={
+            name: count
+            for name, count in _FAMILY_BATHROOM.channels.items()
+            if name != "mmwave"
+        },
+    ),
+    "family-bathroom-pir",
+    "The family profile with the bathroom's mmWave removed: a PIR "
+    "(bathroom_motion_1) that goes quiet while someone is still, a door "
+    "(bathroom_door_1) shut behind them, and humidity. A closed door is the "
+    "main evidence of someone in a quiet room.",
+)
+
 # A utility room off the kitchen with a washing machine and a dryer
 # (binary_sensor.utility_appliance_1 and _2, device class power) and a PIR.
 # On washing days (the school-run parent Monday, Wednesday and Friday, the
