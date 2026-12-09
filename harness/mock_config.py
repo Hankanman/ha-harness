@@ -53,6 +53,7 @@ DEVICE_MODELS: dict[str, str] = {
     "motion": "PIR motion sensor",
     "mmwave": "mmWave presence sensor",
     "mmwave_slow": "mmWave presence sensor",
+    "mmwave_steady": "mmWave presence sensor",
     "media": "TV",
     "appliance": "Smart plug",
     "desk": "PC in use",

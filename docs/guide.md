@@ -154,6 +154,8 @@ adds it in all three places.
 | `family-desk` | `family` with a [PC-in-use sensor](#what-the-sensors-do) (`binary_sensor.study_desk_1`) at the Study desk, beside the PIR and a 30 s mmWave (`study_mmwave_1`) in place of the slow one. Every other room is `family`'s, byte for byte. The parent who works there does so about two weekdays in five. |
 | `family-desk-nopir` | `family-desk` without the Study's PIR: the desk and one room-wide mmWave, as in a real Study. About a quarter of the mmWave's onsets in a work stay have nothing else on, the case that a partial-coverage sensor vetoing a lone onset (#798) fails. |
 | `couple-desk` | `couple` with the same desk in the Office (`binary_sensor.office_desk_1`), where the partner works from home every weekday: a dense run of work stays. |
+| `couple-desk-nopir` | `couple-desk` without the Office's PIR: the desk (`binary_sensor.office_desk_1`) and one room-wide mmWave (`office_mmwave_1`), so no PIR-kind channel exists. The mmWave's phantom detections in the empty room (about 650 in 180 days) are most of its onsets, so the desk is on at about one in five of them. |
+| `couple-desk-nopir-steady` | `couple-desk-nopir` with a phantom-free mmWave (`office_mmwave_steady_1`, channel `mmwave_steady`): the desk is on at about half of the mmWave's onsets (three in four of the work stays', the rest being the dog, which it still sees, and the Office used outside work). |
 | `family-pads` | `family` with a pressure pad under each side of the parents' bed (`binary_sensor.bedroom_bed_pad_1` left, `_2` right), and the parents lying in bed awake on a tablet for about 45 minutes before sleep. The household's evenings change with it, so the other rooms are not `family`'s byte for byte. |
 | `family-mmwave-stuck` | `family` with the living room mmWave (`binary_sensor.living_room_mmwave_1`) stuck on for two to eight hours about every third day, empty room or not. Everything else is `family` byte for byte. |
 | `family-mmwave-drops` | `family` with the same mmWave reporting nobody there for two to ten minutes, about every other hour the room is occupied. Everything else is `family` byte for byte. |
@@ -265,6 +267,9 @@ presence sensors. The harness models each as the hardware behaves:
   is in the room, sitting still or asleep, and clears 30 s after they go.
   It has the odd phantom detection in an empty room (a fan, a curtain) and
   the odd dropout on a sleeper.
+- **mmWave without phantoms** (`mmwave_steady`): the same sensor with no
+  phantom detections in an empty room, so nearly every on-run is someone (or
+  the dog) really there. `couple-desk-nopir-steady` uses it.
 - **mmWave with a long unoccupied delay** (`mmwave_slow`): the same, holding
   the room for ten minutes after it empties, as users set to stop lights
   going off on them (#697).

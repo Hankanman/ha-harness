@@ -260,6 +260,18 @@ CHANNELS: dict[str, ChannelSpec] = {
         phantoms_per_hour=0.15,
         sleeper_dropouts_per_hour=0.3,
     ),
+    # The same sensor with no phantom detections: a well-sited one whose
+    # on-runs are nearly all someone really there, so a partial sensor beside
+    # it (a desk) is a real share of its onsets rather than a sliver of
+    # mostly empty-room noise.
+    "mmwave_steady": ChannelSpec(
+        domain="binary_sensor",
+        device_class="occupancy",
+        model=MODEL_MMWAVE,
+        release_seconds=30.0,
+        phantoms_per_hour=0.0,
+        sleeper_dropouts_per_hour=0.3,
+    ),
     # The same sensor with a long unoccupied delay, as users set to stop
     # lights going off on them: it holds a room for ten minutes after it
     # empties (#697).
@@ -1200,6 +1212,49 @@ PROFILES["couple-desk"] = _with_area(
     "couple-desk",
     "The couple profile with a PC-in-use sensor at the Office desk, where "
     "the partner works from home every weekday.",
+)
+# The same Office without its PIR: the desk and the one room-wide mmWave that
+# holds on while someone is there, so no PIR-kind channel exists. A work stay
+# dominates the room, so the desk is on at about 72% of the mmWave's onsets.
+_COUPLE_DESK_OFFICE = PROFILES["couple-desk"].area("office")
+PROFILES["couple-desk-nopir"] = _with_area(
+    "couple",
+    replace(
+        _COUPLE_DESK_OFFICE,
+        channels={
+            name: count
+            for name, count in _COUPLE_DESK_OFFICE.channels.items()
+            if name != "motion"
+        },
+        devices=(),
+    ),
+    "couple-desk-nopir",
+    "couple-desk without the Office's PIR: the PC-in-use sensor "
+    "(binary_sensor.office_desk_1) and one room-wide mmWave "
+    "(binary_sensor.office_mmwave_1), where the partner works from home "
+    "every weekday.",
+)
+# The same again with a phantom-free mmWave (office_mmwave_steady_1). The
+# ordinary mmWave fires a phantom now and then in an empty room, about 650 in
+# 180 days, which is most of its onsets here; without them the desk is on at
+# about half of the mmWave's onsets (three in four of the work stays', the
+# rest being the dog, which the mmWave still sees, and the Office used outside
+# work), the case a partial sensor has to be graded on.
+PROFILES["couple-desk-nopir-steady"] = _with_area(
+    "couple",
+    replace(
+        _COUPLE_DESK_OFFICE,
+        channels={
+            ("mmwave_steady" if name == "mmwave" else name): count
+            for name, count in _COUPLE_DESK_OFFICE.channels.items()
+            if name != "motion"
+        },
+        devices=(),
+    ),
+    "couple-desk-nopir-steady",
+    "couple-desk-nopir with a phantom-free mmWave "
+    "(binary_sensor.office_mmwave_steady_1), so nearly every onset is "
+    "someone really there and the desk is on at most of them.",
 )
 
 # Pressure pads under each side of the parents' bed, and the parents lying in

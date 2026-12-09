@@ -68,6 +68,7 @@ SECTIONS: dict[str, str] = {
     "motion": "motion_sensors",
     "mmwave": "motion_sensors",
     "mmwave_slow": "motion_sensors",
+    "mmwave_steady": "motion_sensors",
     "media": "media_devices",
     "appliance": "appliances",
     # A PC in use is a presence channel that covers only part of a stay.
