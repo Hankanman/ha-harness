@@ -20,6 +20,11 @@ MIN_FREE_MB=3000
 ASSUME_YES=0
 CHECK_ONLY=0
 
+# A patient uv for a slow or patchy connection (a train, say); the caller can
+# still override either.
+export UV_HTTP_TIMEOUT="${UV_HTTP_TIMEOUT:-120}"
+export UV_HTTP_RETRIES="${UV_HTTP_RETRIES:-5}"
+
 # ---------------------------------------------------------------- output ----
 
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
@@ -179,12 +184,12 @@ check_disk_space() {
 # A downloader for the uv installer. Offer to install curl if there is neither.
 ensure_downloader() {
   if have curl; then
-    DOWNLOAD="curl -fsSL"
+    DOWNLOAD="curl -fsSL --retry 5 --retry-delay 3 --retry-connrefused"
     ok "curl found"
     return
   fi
   if have wget; then
-    DOWNLOAD="wget -qO-"
+    DOWNLOAD="wget -qO- --tries=5 --waitretry=3"
     ok "wget found"
     return
   fi
@@ -200,7 +205,7 @@ ensure_downloader() {
   if ask "Install curl with the command above?"; then
     bash -c "$cmd"
     have curl || die "curl still isn't available after the install."
-    DOWNLOAD="curl -fsSL"
+    DOWNLOAD="curl -fsSL --retry 5 --retry-delay 3 --retry-connrefused"
     ok "curl installed"
   else
     need "curl or wget" "Run: $cmd"
@@ -247,6 +252,60 @@ ensure_uv() {
   ok "uv installed: $(uv --version)"
 }
 
+# --------------------------------------------------------------- retrying ----
+
+# Wording that means the network let us down rather than the machine or the
+# package. Deliberately specific: build output mentions "ssl" and "timeout" in
+# unrelated ways.
+NETWORK_RE='connection reset|connection refused|connection closed|connection aborted|timed out|error decoding response body|error sending request|error reading a body|failed to extract archive|dns error|could not resolve|temporary failure in name|network is unreachable|tls handshake|ssl error|certificate verify|unexpected eof|incomplete message|broken pipe|failed to fetch|failed to download'
+
+# What a compile failure looks like, as opposed to a download failure.
+BUILD_RE='failed to build|fatal error:|error: command .* failed|Python\.h|No such file or directory: .(c\+\+|gcc|cc)|unable to execute'
+
+RETRY_LOG=""
+
+# run_retrying "what" command...: show the command's output, and if it fails
+# because the network dropped, wait and try again (uv keeps what it has already
+# downloaded, so each attempt gets further). Any other failure stops at once.
+# The output of the last attempt stays in $RETRY_LOG for explain_failure.
+run_retrying() {
+  local label=$1 attempt=1 max=5 wait
+  shift
+  RETRY_LOG=$(mktemp)
+  while true; do
+    if "$@" 2>&1 | tee "$RETRY_LOG"; then
+      rm -f "$RETRY_LOG"
+      RETRY_LOG=""
+      return 0
+    fi
+    if [ "$attempt" -lt "$max" ] && ! grep -qiE "$BUILD_RE" "$RETRY_LOG" && grep -qiE "$NETWORK_RE" "$RETRY_LOG"; then
+      wait=$((attempt * 5))
+      warn "${label}: the connection dropped (attempt ${attempt} of ${max}). Trying again in ${wait}s; what's already downloaded is kept."
+      sleep "$wait"
+      attempt=$((attempt + 1))
+      continue
+    fi
+    return 1
+  done
+}
+
+# Say what a failed run most likely means, from its output.
+explain_failure() {
+  local log=$1
+  if grep -qiE "$BUILD_RE" "$log"; then
+    warn "A dependency failed to compile."
+    info "Check that a C++ compiler and Python headers are installed"
+    info "(Debian/Ubuntu: build-essential python3-dev; Fedora: gcc-c++ python3-devel; macOS: xcode-select --install)."
+    info "The compiler's own message is above."
+  elif grep -qiE "$NETWORK_RE" "$log"; then
+    warn "The connection kept dropping, so this is the network, not your machine."
+    info "Re-run scripts/setup.sh when it's steadier: downloads already finished are cached and won't repeat."
+    info "On a very slow link, allow longer: UV_HTTP_TIMEOUT=300 scripts/setup.sh"
+  else
+    warn "uv failed for a reason this script doesn't recognise; its own message is above."
+  fi
+}
+
 # ---------------------------------------------------------------- python ----
 
 # The path of a Python that meets the minimum, if uv can find one (a system
@@ -271,7 +330,11 @@ ensure_python() {
   fi
   ask "Download Python ${PYTHON_SERIES} with uv?" ||
     need "Python >= ${PYTHON_MIN}" "Run: uv python install ${PYTHON_SERIES}, then re-run."
-  uv python install "$PYTHON_SERIES" || die "uv couldn't install Python ${PYTHON_SERIES}."
+  run_retrying "Downloading Python" uv python install "$PYTHON_SERIES" || {
+    explain_failure "$RETRY_LOG"
+    die "uv couldn't install Python ${PYTHON_SERIES}."
+  }
+  rm -f "$RETRY_LOG"
   found=$(find_python)
   [ -n "$found" ] || die "Python ${PYTHON_SERIES} installed, but it is older than ${PYTHON_MIN}. Try: uv python install ${PYTHON_MIN}"
   ok "Python installed: $found"
@@ -366,7 +429,11 @@ ensure_python_headers() {
   fi
   ask "Use a uv-managed Python ${PYTHON_SERIES} for this project?" ||
     die "Install your distribution's Python development package (python3-dev / python3-devel) and re-run."
-  uv python install "$PYTHON_SERIES" || die "uv couldn't install Python ${PYTHON_SERIES}."
+  run_retrying "Downloading Python" uv python install "$PYTHON_SERIES" || {
+    explain_failure "$RETRY_LOG"
+    die "uv couldn't install Python ${PYTHON_SERIES}."
+  }
+  rm -f "$RETRY_LOG"
   export UV_PYTHON_PREFERENCE=only-managed
   ok "using uv's own Python ${PYTHON_SERIES}"
 }
@@ -399,10 +466,9 @@ sync_environment() {
   fi
   # --locked: install exactly what uv.lock says, and fail loudly if the lock is
   # out of step with pyproject.toml rather than quietly re-resolving.
-  if ! uv sync --locked; then
-    warn "uv sync failed."
-    info "If it mentions a compiler, a missing header or 'Failed to build', a dependency has no prebuilt wheel for this system."
-    info "Install a C compiler and Python headers (Debian/Ubuntu: build-essential python3-dev; Fedora: gcc python3-devel; macOS: xcode-select --install) and re-run."
+  if ! run_retrying "Installing dependencies" uv sync --locked; then
+    explain_failure "$RETRY_LOG"
+    rm -f "$RETRY_LOG"
     die "Couldn't create the virtual environment."
   fi
   ok "dependencies installed into .venv"
