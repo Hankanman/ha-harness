@@ -10,6 +10,14 @@ version = "2026.12.1"
 description = "Throwaway Home Assistant instances with a lived-in house, for integration developers"
 readme = "README.md"
 license = "MIT"
+authors = [{ name = "Seb Burrell" }]
+keywords = ["home-assistant", "testing", "development", "integration"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
+  "Programming Language :: Python :: 3.14",
+  "Topic :: Software Development :: Testing",
+]
 requires-python = ">=3.14.2"
 dependencies = [
   # The Home Assistant pins move together: take the companions from that
@@ -33,6 +41,11 @@ dependencies = [
   # Backfill replays history on a fast clock.
   "freezegun>=1.5.5",
 ]
+
+[project.urls]
+Homepage = "https://github.com/Hankanman/ha-harness"
+Documentation = "https://github.com/Hankanman/ha-harness/blob/main/docs/guide.md"
+Issues = "https://github.com/Hankanman/ha-harness/issues"
 
 [project.scripts]
 harness = "harness.cli:main"

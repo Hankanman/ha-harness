@@ -6,25 +6,28 @@ Assistant, and your integration watching.
 
 ## Install
 
-Needs [uv](https://docs.astral.sh/uv/) and Python 3.14.
+Needs Python 3.14.2 or newer, as Home Assistant does. The easiest route is
+[uv](https://docs.astral.sh/uv/), which fetches the interpreter for you:
 
 ```bash
-uv sync
-uv run harness profiles
-uv run harness new                          # a bare house, 14 days of history, started
-uv run harness new --with aod@latest        # with Area Occupancy Detection's newest release
-uv run harness new --with /path/to/custom_components/my_thing
+uvx ha-harness profiles
+uvx ha-harness new                          # a house, 14 days of history, started
+uvx ha-harness new --with aod@latest        # with Area Occupancy Detection's newest release
+uvx ha-harness new --with custom_components/my_thing
 ```
 
-Instances are created under `instances/` in the directory you run from. To use
-the harness from your integration's repo:
+Instances are created under `instances/` in the directory you run from, so run
+it from your integration's repo.
 
-```bash
-uv run --project /path/to/ha-harness harness new --with custom_components/my_thing
-```
+The harness installs Home Assistant itself, so give it its own environment:
+use `uvx` or `pipx install ha-harness` rather than `pip install` into a
+project's virtualenv, where the pinned packages will clash with yours.
 
-The [guide](docs/guide.md) covers profiles, sources, plugins, backfill,
-snapshots, live simulation and scoring.
+To work on the harness itself, clone it and use `uv sync` and `uv run harness`.
+
+The [guide](https://github.com/Hankanman/ha-harness/blob/main/docs/guide.md)
+covers profiles, sources, plugins, backfill, snapshots, live simulation and
+scoring.
 
 ## Home Assistant version
 
@@ -36,8 +39,10 @@ The harness is versioned exactly as Home Assistant is: `2026.11.3` pins
 (`.github/workflows/release.yml`) checks every six hours for a release both
 packages have, moves the pins (and the companions they need, from that
 release's `requirements_all.txt`) with `scripts/bump.py`, runs the tests and,
-if they pass, commits, tags and releases it. If they fail the workflow fails
-and nothing is released.
+if they pass, commits, tags, releases it on GitHub and publishes it to PyPI.
+If they fail the workflow fails and nothing is released, so the harness can
+trail Home Assistant by a release or two until the failure is fixed. Pin
+`ha-harness==<version>` to match the Home Assistant you target.
 
 ## Development
 

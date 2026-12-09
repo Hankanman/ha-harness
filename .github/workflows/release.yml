@@ -98,11 +98,30 @@ jobs:
           gh release create "$VERSION" handoff/dist/* --title "$VERSION" \
             --notes "Follows Home Assistant $VERSION."
 
-  report:
+  # Its own job: the only one that can mint a PyPI token, and it runs nothing
+  # from the new packages, only uploads the wheel `check` built.
+  publish:
     needs: [check, release]
+    if: needs.check.outputs.version != ''
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: handoff
+          path: handoff
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1 (v1.14.3)
+        with:
+          packages-dir: handoff/dist/
+
+  report:
+    needs: [check, release, publish]
     if: >-
       always() && needs.check.outputs.version != '' &&
-      (needs.check.result == 'failure' || needs.release.result == 'failure')
+      (needs.check.result == 'failure' || needs.release.result == 'failure' ||
+      needs.publish.result == 'failure')
     runs-on: ubuntu-latest
     permissions:
       issues: write
