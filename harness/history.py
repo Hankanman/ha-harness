@@ -65,6 +65,7 @@ from .profiles import (
     MODEL_PAD,
     MODEL_PIR,
     MODEL_POWER,
+    MODEL_SEAT,
     MODEL_WIFI,
     PULSE_CROSSING,
     PULSE_ENTRY,
@@ -123,6 +124,8 @@ class SensorHistory:
             idle or active state (a blind is ``open`` or ``closed``
             between moves); empty means each run's channel default.
         offline: When it dropped off the network (``FAULT_DROPOUTS``).
+        used: The stays a seat sensor was used in (``MODEL_SEAT``): the whole
+            stay, not just the bursts it was on for.
     """
 
     entity_id: str
@@ -132,6 +135,7 @@ class SensorHistory:
     samples: list[tuple[datetime, float]] = field(default_factory=list)
     states: list[str] = field(default_factory=list)
     offline: list[tuple[datetime, datetime]] = field(default_factory=list)
+    used: list[tuple[datetime, datetime]] = field(default_factory=list)
     active_occupied_seconds: float = 0.0
     occupied_seconds: float = 0.0
     active_empty_seconds: float = 0.0
@@ -864,8 +868,46 @@ def _pad_runs(
     return _alternating(detected, history.start, history.end)
 
 
+def _seat_runs(
+    spec: ChannelSpec, history: AreaHistory, rng: random.Random
+) -> tuple[list[Run], list[tuple[datetime, datetime]]]:
+    """A pressure sensor on a seat: on for a while at a time, part of a stay.
+
+    Someone awake in the room for at least ``min_stay_minutes`` sits down in
+    a ``use_share`` of such stays. While they are there it is on in bursts of
+    about ``mean_active_minutes`` (they sit, get up, sit again, lean away),
+    adding up to ``p_active_occupied`` of the stay, and it clears
+    ``release_seconds`` after the weight goes. Whoever is in the room counts,
+    awake together or not, and a pet does not.
+
+    Returns:
+        Its runs, and the stays it was used in.
+    """
+    release = timedelta(seconds=spec.release_seconds)
+    share = spec.p_active_occupied
+    mean_on = spec.mean_active_minutes
+    mean_off = mean_on * (1.0 - share) / share
+    min_stay = timedelta(minutes=spec.min_stay_minutes)
+    awake = _merge_spans((p.start, p.end) for p in history.presence if p.awake > 0)
+    used: list[tuple[datetime, datetime]] = []
+    detected: list[tuple[datetime, datetime]] = []
+    for a, b in awake:
+        if b - a < min_stay or rng.random() >= spec.use_share:
+            continue
+        used.append((a, b))
+        moment = a + timedelta(seconds=rng.uniform(5, 40))
+        while moment < b:
+            burst = timedelta(minutes=max(0.25, rng.expovariate(1.0 / mean_on)))
+            detected.append((moment, min(moment + burst, b)))
+            moment += burst + timedelta(minutes=rng.expovariate(1.0 / mean_off))
+    runs = _alternating(
+        [(a, b + release) for a, b in detected], history.start, history.end
+    )
+    return runs, used
+
+
 def _activities(
-    spec: ChannelSpec, history: AreaHistory, index: int
+    spec: ChannelSpec, history: AreaHistory, index: int, entity_id: str
 ) -> dict[str, list[tuple[datetime, datetime]]]:
     """The activity spans a partial-coverage sensor's truth is written as.
 
@@ -873,9 +915,14 @@ def _activities(
     and when anyone was lying awake (``in_bed_awake``), the evenings a PIR
     can't see. A hob gives when the cook was in the kitchen (``cooking``)
     and each dinner's whole spell, steps out included (``cooking_spell``).
-    Anything else with an ``activity`` is tied to one label (a desk's
-    ``work``), and nothing else has any.
+    A seat gives the stays it was used in (``on_sofa``, ``in_chair``,
+    ``on_toilet``). Anything else with an ``activity`` is tied to one label
+    (a desk's ``work``), and nothing else has any.
     """
+    if spec.model == MODEL_SEAT:
+        used = next(s.used for s in history.sensors if s.entity_id == entity_id)
+        assert spec.activity is not None
+        return {spec.activity: used}
     if spec.model == MODEL_PAD:
         side = "left" if index == 1 else "right"
         return {
@@ -1463,6 +1510,9 @@ def _generate_sensor(
         # sensors as they were.
         desk_rng = random.Random(f"desk:{seed}:{entity_id}:{history.start.isoformat()}")
         sensor.runs = _desk_runs(spec, history, desk_rng)
+    elif spec.model == MODEL_SEAT and lived_in:
+        seat_rng = random.Random(f"seat:{seed}:{entity_id}:{history.start.isoformat()}")
+        sensor.runs, sensor.used = _seat_runs(spec, history, seat_rng)
     elif spec.model == MODEL_PAD and lived_in:
         pad_rng = random.Random(f"pad:{seed}:{entity_id}:{history.start.isoformat()}")
         sensor.runs = _pad_runs(spec, history, pad_rng, index)
@@ -1639,8 +1689,9 @@ def generate(
         if people is not None:
             for channel, entities in area_entities(area).items():
                 spec = CHANNELS[channel]
-                for index in range(1, len(entities) + 1):
-                    for kind, spans in _activities(spec, history, index).items():
+                for index, entity in enumerate(entities, start=1):
+                    found = _activities(spec, history, index, entity)
+                    for kind, spans in found.items():
                         history.activities.setdefault(kind, spans)
 
         histories[area.slug] = history

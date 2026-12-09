@@ -52,6 +52,10 @@ MODEL_DESK = "desk"
 #: A pressure pad under one side of a bed (``history._pad_runs``): on while
 #: that side's sleeper is in bed, asleep or lying awake. With a household.
 MODEL_PAD = "pad"
+#: A pressure sensor on a seat (``history._seat_runs``): on in short bursts
+#: while someone sits, off whenever they get up or lean away, so it covers
+#: only part of a stay. With a household.
+MODEL_SEAT = "seat"
 
 #: Floors an area can be on: id -> (name, level).
 FLOORS: dict[str, tuple[str, int]] = {
@@ -176,6 +180,10 @@ class ChannelSpec:
         onset_share: For ``MODEL_DESK``, the chance the sensor is on at the
             start of a stay. The first on of a stay it missed comes late, if
             at all.
+        use_share: For ``MODEL_SEAT``, the chance a stay long enough to sit
+            through is one the seat is used in at all.
+        min_stay_minutes: For ``MODEL_SEAT``, how long a stay must be before
+            anyone sits.
     """
 
     domain: str
@@ -201,6 +209,8 @@ class ChannelSpec:
     extra_states: tuple[str, ...] = ()
     activity: str | None = None
     onset_share: float = 1.0
+    use_share: float = 1.0
+    min_stay_minutes: float = 0.0
 
     @property
     def is_numeric(self) -> bool:
@@ -333,6 +343,45 @@ CHANNELS: dict[str, ChannelSpec] = {
         activity="in_bed",
         release_seconds=60.0,
         sleeper_dropouts_per_hour=0.25,
+    ),
+    # Pressure sensors on seats: on for a few minutes at a time while someone
+    # sits, off whenever they get up or shift, so each covers only part of a
+    # stay (``p_active_occupied`` is the share of a used stay it is on for,
+    # ``mean_active_minutes`` the length of a burst, ``use_share`` how many
+    # stays it is used in at all). They clear within seconds of the weight
+    # going.
+    "sofa": ChannelSpec(
+        domain="binary_sensor",
+        device_class="occupancy",
+        model=MODEL_SEAT,
+        activity="on_sofa",
+        p_active_occupied=0.6,
+        mean_active_minutes=6.0,
+        release_seconds=15.0,
+        use_share=0.85,
+        min_stay_minutes=8.0,
+    ),
+    "chair": ChannelSpec(
+        domain="binary_sensor",
+        device_class="occupancy",
+        model=MODEL_SEAT,
+        activity="in_chair",
+        p_active_occupied=0.7,
+        mean_active_minutes=10.0,
+        release_seconds=15.0,
+        use_share=0.5,
+        min_stay_minutes=5.0,
+    ),
+    "toilet_seat": ChannelSpec(
+        domain="binary_sensor",
+        device_class="occupancy",
+        model=MODEL_SEAT,
+        activity="on_toilet",
+        p_active_occupied=0.85,
+        mean_active_minutes=2.5,
+        release_seconds=5.0,
+        use_share=0.7,
+        min_stay_minutes=1.0,
     ),
     "door": ChannelSpec(
         domain="binary_sensor",
@@ -1314,6 +1363,34 @@ PROFILES["family-hob"] = _with_area(
             replace(p, steps_out_cooking=True) if p.slug in ("alex", "sam") else p
             for p in FAMILY.people
         ),
+    ),
+)
+
+# Pressure sensors on seats in three of the family's rooms: the living room
+# sofa, the bathroom's toilet seat and the kitchen's dining chair. Each is on
+# for a few minutes at a time while someone sits and covers only part of a
+# stay. They sit beside the rooms' PIRs and mmWaves, which are untouched.
+# Nothing else changes, so every other sensor and room is `family`'s byte for
+# byte.
+_FAMILY_SEAT_ROOMS = {
+    "living_room": "sofa",
+    "bathroom": "toilet_seat",
+    "kitchen": "chair",
+}
+PROFILES["family-seats"] = replace(
+    PROFILES["family"],
+    name="family-seats",
+    description=(
+        "The family profile with pressure sensors on seats: the living room "
+        "sofa (living_room_sofa_1), the bathroom's toilet seat "
+        "(bathroom_toilet_seat_1) and the kitchen's dining chair "
+        "(kitchen_chair_1), each on in short bursts while someone sits."
+    ),
+    areas=tuple(
+        replace(a, channels={**a.channels, _FAMILY_SEAT_ROOMS[a.slug]: 1})
+        if a.slug in _FAMILY_SEAT_ROOMS
+        else a
+        for a in PROFILES["family"].areas
     ),
 )
 

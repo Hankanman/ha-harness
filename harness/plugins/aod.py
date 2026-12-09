@@ -74,6 +74,9 @@ SECTIONS: dict[str, str] = {
     # A PC in use is a presence channel that covers only part of a stay.
     "desk": "motion_sensors",
     "bed_pad": "motion_sensors",
+    "sofa": "motion_sensors",
+    "chair": "motion_sensors",
+    "toilet_seat": "motion_sensors",
     "door": "door_sensors",
     "window": "window_sensors",
     "custom_binary": "custom_binary_sensors",

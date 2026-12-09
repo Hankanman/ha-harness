@@ -157,6 +157,7 @@ adds it in all three places.
 | `couple-desk-nopir` | `couple-desk` without the Office's PIR: the desk (`binary_sensor.office_desk_1`) and one room-wide mmWave (`office_mmwave_1`), so no PIR-kind channel exists. The mmWave's phantom detections in the empty room (about 650 in 180 days) are most of its onsets, so the desk is on at about one in five of them. |
 | `couple-desk-nopir-steady` | `couple-desk-nopir` with a phantom-free mmWave (`office_mmwave_steady_1`, channel `mmwave_steady`): the desk is on at about half of the mmWave's onsets (three in four of the work stays', the rest being the dog, which it still sees, and the Office used outside work). |
 | `family-pads` | `family` with a pressure pad under each side of the parents' bed (`binary_sensor.bedroom_bed_pad_1` left, `_2` right), and the parents lying in bed awake on a tablet for about 45 minutes before sleep. The household's evenings change with it, so the other rooms are not `family`'s byte for byte. |
+| `family-seats` | `family` with pressure sensors on seats: the living room sofa (`binary_sensor.living_room_sofa_1`), the bathroom's toilet seat (`bathroom_toilet_seat_1`) and the kitchen's dining chair (`kitchen_chair_1`). Each is on for a few minutes at a time while someone sits and covers only part of a stay. Every other sensor and room is `family`'s byte for byte. |
 | `family-hob` | `family` with a hob in the kitchen (`binary_sensor.kitchen_appliance_4`, device class power): its element cycles on for 20 s to 2 min and off for 10 to 60 s through the forty minutes of cooking before dinner, while the cook (Alex on weekends, Sam on weekdays) steps out to the living room once or twice for five to nine minutes, leaving it going. The cooks' evenings change with it, so the rooms they use (kitchen, living room, hallway, bathroom, bedroom) are not `family`'s byte for byte; the children's rooms and the study are. |
 | `family-mmwave-stuck` | `family` with the living room mmWave (`binary_sensor.living_room_mmwave_1`) stuck on for two to eight hours about every third day, empty room or not. Everything else is `family` byte for byte. |
 | `family-mmwave-drops` | `family` with the same mmWave reporting nobody there for two to ten minutes, about every other hour the room is occupied. Everything else is `family` byte for byte. |
@@ -284,6 +285,15 @@ presence sensors. The harness models each as the hardware behaves:
   room is occupied only some of the time. Tune it with `onset_share`,
   `p_active_occupied`, `mean_active_minutes` and `release_seconds` on its
   `ChannelSpec`. `family-desk`, `family-desk-nopir` and `couple-desk` carry it.
+- **Seat pressure sensors** (`sofa`, `chair`, `toilet_seat`, device class
+  `occupancy`): on in short bursts while someone sits (about six minutes on
+  the sofa, ten on a chair, two and a half on the toilet seat), off whenever
+  they get up or shift, so each covers part of a stay: roughly half the
+  occupied time of a living room, a third of a kitchen's, 60% of a
+  bathroom's. Each is used in a share of the stays long enough to sit through
+  (85% for the sofa, 50% for the chair, 70% for the toilet seat), clears
+  within seconds of the weight going, and ignores a pet. `family-seats`
+  carries them.
 - **Bed pads** (`bed_pad`, two per bed, device class `occupancy`): index 1 is
   the left side, 2 the right, in the order the household lists the people who
   sleep there. Each is on only while the person on its side is in bed, asleep
@@ -545,7 +555,9 @@ tied to. The kinds so far are `work` (a desk), and for bed pads `in_bed_left`
 and `in_bed_right` (each side's time in bed, asleep or awake) and
 `in_bed_awake` (anyone lying awake, the evenings a PIR can't see); and for a
 hob `cooking` (the cook in the kitchen) and `cooking_spell` (each dinner's
-whole spell, steps out included, so the kitchen is empty for part of it). Read them with `harness.score.read_truth`, which returns
+whole spell, steps out included, so the kitchen is empty for part of it); and
+for seats `on_sofa`, `in_chair` and `on_toilet` (the whole stays the seat was
+used in, not just the bursts it was on for). Read them with `harness.score.read_truth`, which returns
 `Truth.covered`, `.occupied` (by area name) and `.activities` (by
 `(area name, kind)`), and skips any record type it doesn't know. A sensor's own
 on-spans are not in the truth; they are in the recorder. A grader works out
