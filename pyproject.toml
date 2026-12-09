@@ -38,6 +38,9 @@ dependencies = [
   # The onboarding screen loads these two integrations' config flows.
   "radios==2.0.1",
   "PyMetno==0.14.0",
+  # The terminal UI (`harness tui`). A range, not a pin: bump.py would take a
+  # pin here for a Home Assistant companion and unpin it.
+  "textual>=8.2.8,<9",
   "ha-ffmpeg==3.2.2",
   "pymicro-vad==1.0.1",
   "pyspeex-noise==1.0.2",

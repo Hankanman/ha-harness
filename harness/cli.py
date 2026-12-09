@@ -587,6 +587,13 @@ def cmd_plugins(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_tui(args: argparse.Namespace) -> int:
+    """Open the terminal UI."""
+    from . import tui  # noqa: PLC0415 - Textual is slow to import
+
+    return tui.run(Path(args.root) if args.root else None)
+
+
 def build_parser(available: dict[str, Plugin] | None = None) -> argparse.ArgumentParser:
     """Build the argument parser.
 
@@ -750,6 +757,16 @@ def build_parser(available: dict[str, Plugin] | None = None) -> argparse.Argumen
 
     profiles = subparsers.add_parser("profiles", help="list the available profiles")
     profiles.set_defaults(func=cmd_profiles)
+
+    tui_parser = subparsers.add_parser(
+        "tui", help="open the terminal UI: build, run, watch and score instances"
+    )
+    tui_parser.add_argument(
+        "--root",
+        default=None,
+        help="directory instances live in (default: ./instances)",
+    )
+    tui_parser.set_defaults(func=cmd_tui)
 
     plugin_list = subparsers.add_parser(
         "plugins", help="list the integrations the harness can set up"

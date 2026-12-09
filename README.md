@@ -19,6 +19,9 @@ uvx ha-harness new --with custom_components/my_thing
 Instances are created under `instances/` in the directory you run from, so run
 it from your integration's repo.
 
+`uvx ha-harness tui` opens a terminal dashboard for them: build, start, stop,
+snapshot and score instances, and watch their logs and live entity states.
+
 The harness installs Home Assistant itself, so give it its own environment:
 use `uvx` or `pipx install ha-harness` rather than `pip install` into a
 project's virtualenv, where the pinned packages will clash with yours.

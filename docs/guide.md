@@ -87,10 +87,54 @@ versions 20 and 21 (releases from 2026.11 on) and refuses others.
 | `destroy` | Stop and delete it. |
 | `profiles` | List the available profiles. |
 | `plugins` | List the integrations the harness can set up. |
+| `tui` | Open the [terminal UI](#terminal-ui). `--root` to look for instances somewhere other than `./instances`. |
 
 Build options for `new`: `--with`, `--profile`, `--days`, `--seed`,
 `--until`, `--time-zone`, `--port`, `--no-frontend`, `--force`, `--seed-db`
 (only with a plugin that can write history into its integration's store).
+
+## Terminal UI
+
+`harness tui` is a dashboard over the commands above, for the instances under
+`./instances`. The list on the left shows each one's state, profile and whether
+its live simulation is running; the tabs on the right follow the highlighted one:
+
+| Tab (key) | Shows |
+| --- | --- |
+| Overview (`1`) | What the instance is, and the plugins available. |
+| Log (`2`) | Home Assistant's log, following as it grows. |
+| Entities (`3`) | Every entity's state, live, with a filter for id, name or state. |
+| Simulation (`4`) | Whether it is simulating, with start and stop, and the simulator's log. |
+| Snapshots (`5`) | The saved snapshots; take one of the highlighted instance or restore one into a new instance. |
+| Score (`6`) | Run `score` (optionally the last N hours, or an `--entity` template) and read the table. |
+| Activity (`7`) | The output of everything the UI has run. |
+
+| Key | Does |
+| --- | --- |
+| `n` | Build a new instance (a form: name, profile, days, time zone, integrations). |
+| `s` / `x` | Start / stop the highlighted instance. |
+| `R` | Restart it (stop, then start), keeping its live simulation if it had one. |
+| `p` | Turn its live simulation on or off. |
+| `t` | Snapshot it (it is stopped for the copy, then started again). |
+| `u` | Restore the highlighted snapshot into a new instance. |
+| `c` | Score it, with what the Score tab's fields say. |
+| `d` | Destroy it, after confirming. |
+| `o` | Open it in the browser (login `dev` / `devpassword`). |
+| `:` | Run any harness command, such as one a plugin adds. |
+| `r` / `q` | Refresh / quit. Instances keep running when you quit. |
+
+Every control shows its key in its own label: the tab numbers, the button and
+dialog labels, the field placeholders and the titles of the lists and logs. The
+keys that move the keyboard to a widget are `i` (the instance list), `/` (the
+entity filter), `e` (the entities), `g` (the snapshots), `h` and `m` (the score
+tab's hours and entity), and `l` (the visible tab's log, to scroll it). `Esc`
+leaves any of them for the instance list; typing in a field never triggers the
+action keys.
+
+Every action runs the same command you would type (`harness start --dir ...`) in
+a child process, so it behaves exactly as the command line does, and its output
+is on the Activity tab. Keys that can't apply to the highlighted instance are
+greyed out in the footer.
 
 ## Profiles
 
