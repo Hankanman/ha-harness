@@ -158,6 +158,10 @@ class Person:
             "winding down" the household has always had. Someone in bed
             awake barely moves, so a PIR sees little of it and a bed pad
             sees all of it.
+        steps_out_cooking: Whether, when they cook the family's dinner, they
+            step out of the kitchen once or twice for five to nine minutes
+            (to lay the table, to see to the children), leaving the hob on.
+            The kitchen is empty for those minutes, with a hob running.
     """
 
     slug: str
@@ -169,6 +173,7 @@ class Person:
     sleep_sensor: str | None = None
     dwell_minutes: dict[str, float] = field(default_factory=dict)
     bed_screen_minutes: float = 0.0
+    steps_out_cooking: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -1240,7 +1245,39 @@ def _shared_anchors(person: Person, ctx: DayContext) -> list[_Anchor]:
     anchors = [_Anchor(ctx.dinner, ctx.dinner + 0.6, KITCHEN, "dinner")]
     cook = SCHOOL_RUN_PARENT if not ctx.weekend else OFFICE_PARENT
     if person.role == cook:
-        anchors.append(_Anchor(ctx.dinner - 0.67, ctx.dinner, KITCHEN, "cooking"))
+        anchors += _cooking_anchors(person, ctx)
+    return anchors
+
+
+#: The label of a stay stepped out of the kitchen with the hob still on.
+STEPPED_AWAY = "stepped away from the hob"
+
+
+def _cooking_anchors(person: Person, ctx: DayContext) -> list[_Anchor]:
+    """The forty minutes of cooking before dinner, with any steps out.
+
+    A cook who ``steps_out_cooking`` goes to the living room once or twice
+    for five to nine minutes, between chunks of cooking of about seven
+    minutes or more (an anchor under five minutes would be dropped). It
+    draws from its own stream, so nobody else's day changes.
+    """
+    start, end = ctx.dinner - 0.67, ctx.dinner
+    if not person.steps_out_cooking:
+        return [_Anchor(start, end, KITCHEN, "cooking")]
+    rng = random.Random(f"cooking:{ctx.day.isoformat()}:{person.slug}")
+    steps = [rng.uniform(5.0, 9.0) / 60.0 for _ in range(rng.choice((1, 2)))]
+    weights = [rng.uniform(0.9, 1.1) for _ in range(len(steps) + 1)]
+    chunks = [(end - start - sum(steps)) * w / sum(weights) for w in weights]
+    anchors: list[_Anchor] = []
+    moment = start
+    for index, chunk in enumerate(chunks):
+        anchors.append(_Anchor(moment, moment + chunk, KITCHEN, "cooking"))
+        moment += chunk
+        if index < len(steps):
+            anchors.append(
+                _Anchor(moment, moment + steps[index], LIVING_ROOM, STEPPED_AWAY)
+            )
+            moment += steps[index]
     return anchors
 
 

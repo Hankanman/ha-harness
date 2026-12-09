@@ -66,6 +66,9 @@ APPLIANCE_OVEN = "oven"
 APPLIANCE_DISHWASHER = "dishwasher"
 APPLIANCE_LAMP = "lamp"
 APPLIANCE_SCREEN = "screen"
+#: A hob: its element cycles on and off every minute or so while someone is
+#: cooking (``history._appliance_runs``), however often they step out.
+APPLIANCE_HOB = "hob"
 #: Environmental physics (``environment.py``), with a household: CO2 that
 #: builds and clears, heating-led temperature, shower-led humidity, and
 #: daylight plus room lights.
@@ -1282,6 +1285,36 @@ PROFILES["couple-pads"] = _with_area(
     "(bedroom_bed_pad_1 left, _2 right). The nurse's night shifts leave the "
     "other side to sleep alone; both lie awake on a tablet before sleep.",
     household=_in_bed_awake(COUPLE, 40.0, "priya", "tom"),
+)
+
+# A hob in the family's kitchen, a fourth appliance after the kettle, oven and
+# dishwasher (binary_sensor.kitchen_appliance_4, device class power). Its
+# element cycles on and off every minute or so through the forty minutes of
+# cooking before dinner, and the cook, who steps out once or twice for five to
+# nine minutes, leaves it going in an empty kitchen. Only the parents who
+# cook (Alex and Sam) change, but their evenings do with them, so the rooms
+# they use (kitchen, living room, hallway, bathroom, bedroom) differ from
+# `family`'s; the children's rooms and the study are as they were.
+_FAMILY_KITCHEN = PROFILES["family"].area("kitchen")
+PROFILES["family-hob"] = _with_area(
+    "family",
+    replace(
+        _FAMILY_KITCHEN,
+        channels={**_FAMILY_KITCHEN.channels, "appliance": 4},
+        appliances=(*_FAMILY_KITCHEN.appliances, APPLIANCE_HOB),
+    ),
+    "family-hob",
+    "The family profile with a hob in the kitchen (kitchen_appliance_4), "
+    "its element flickering on and off through the cooking before dinner "
+    "while the cook steps out of the kitchen once or twice for five to nine "
+    "minutes.",
+    household=replace(
+        FAMILY,
+        people=tuple(
+            replace(p, steps_out_cooking=True) if p.slug in ("alex", "sam") else p
+            for p in FAMILY.people
+        ),
+    ),
 )
 
 # A flaky mmWave in the family's living room, the room with the longest

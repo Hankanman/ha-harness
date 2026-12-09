@@ -157,6 +157,7 @@ adds it in all three places.
 | `couple-desk-nopir` | `couple-desk` without the Office's PIR: the desk (`binary_sensor.office_desk_1`) and one room-wide mmWave (`office_mmwave_1`), so no PIR-kind channel exists. The mmWave's phantom detections in the empty room (about 650 in 180 days) are most of its onsets, so the desk is on at about one in five of them. |
 | `couple-desk-nopir-steady` | `couple-desk-nopir` with a phantom-free mmWave (`office_mmwave_steady_1`, channel `mmwave_steady`): the desk is on at about half of the mmWave's onsets (three in four of the work stays', the rest being the dog, which it still sees, and the Office used outside work). |
 | `family-pads` | `family` with a pressure pad under each side of the parents' bed (`binary_sensor.bedroom_bed_pad_1` left, `_2` right), and the parents lying in bed awake on a tablet for about 45 minutes before sleep. The household's evenings change with it, so the other rooms are not `family`'s byte for byte. |
+| `family-hob` | `family` with a hob in the kitchen (`binary_sensor.kitchen_appliance_4`, device class power): its element cycles on for 20 s to 2 min and off for 10 to 60 s through the forty minutes of cooking before dinner, while the cook (Alex on weekends, Sam on weekdays) steps out to the living room once or twice for five to nine minutes, leaving it going. The cooks' evenings change with it, so the rooms they use (kitchen, living room, hallway, bathroom, bedroom) are not `family`'s byte for byte; the children's rooms and the study are. |
 | `family-mmwave-stuck` | `family` with the living room mmWave (`binary_sensor.living_room_mmwave_1`) stuck on for two to eight hours about every third day, empty room or not. Everything else is `family` byte for byte. |
 | `family-mmwave-drops` | `family` with the same mmWave reporting nobody there for two to ten minutes, about every other hour the room is occupied. Everything else is `family` byte for byte. |
 | `couple-pads` | `couple` with the same pair of pads. The bedroom has a PIR and no mmWave, so only the pad sees a sleeper, and the nurse's night shifts leave the other side to sleep alone. |
@@ -542,7 +543,9 @@ area with a partial-coverage sensor, `{"activity": {"kind": "work", "area":
 "Study", "span": [...]}}`: when someone was doing the activity the sensor is
 tied to. The kinds so far are `work` (a desk), and for bed pads `in_bed_left`
 and `in_bed_right` (each side's time in bed, asleep or awake) and
-`in_bed_awake` (anyone lying awake, the evenings a PIR can't see). Read them with `harness.score.read_truth`, which returns
+`in_bed_awake` (anyone lying awake, the evenings a PIR can't see); and for a
+hob `cooking` (the cook in the kitchen) and `cooking_spell` (each dinner's
+whole spell, steps out included, so the kitchen is empty for part of it). Read them with `harness.score.read_truth`, which returns
 `Truth.covered`, `.occupied` (by area name) and `.activities` (by
 `(area name, kind)`), and skips any record type it doesn't know. A sensor's own
 on-spans are not in the truth; they are in the recorder. A grader works out

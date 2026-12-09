@@ -41,6 +41,7 @@ from . import environment, household
 from .household import Presence
 from .profiles import (
     APPLIANCE_DISHWASHER,
+    APPLIANCE_HOB,
     APPLIANCE_KETTLE,
     APPLIANCE_LAMP,
     APPLIANCE_OVEN,
@@ -870,7 +871,10 @@ def _activities(
 
     A pad gives each side's time in bed (``in_bed_left``, ``in_bed_right``)
     and when anyone was lying awake (``in_bed_awake``), the evenings a PIR
-    can't see. Anything else is tied to one label (a desk's ``work``).
+    can't see. A hob gives when the cook was in the kitchen (``cooking``)
+    and each dinner's whole spell, steps out included (``cooking_spell``).
+    Anything else with an ``activity`` is tied to one label (a desk's
+    ``work``), and nothing else has any.
     """
     if spec.model == MODEL_PAD:
         side = "left" if index == 1 else "right"
@@ -878,12 +882,61 @@ def _activities(
             f"in_bed_{side}": _bed_spans(history, index),
             "in_bed_awake": _labelled_spans(history, household.IN_BED),
         }
-    assert spec.activity is not None
+    if spec.model == MODEL_APPLIANCE:
+        kinds = history.area.appliances
+        if index <= len(kinds) and kinds[index - 1] == APPLIANCE_HOB:
+            return {
+                "cooking": _labelled_spans(history, "cooking"),
+                "cooking_spell": _cooking_spells(history),
+            }
+        return {}
+    if spec.activity is None:
+        return {}
     return {spec.activity: _labelled_spans(history, spec.activity)}
 
 
+def _cooking_spells(history: AreaHistory) -> list[tuple[datetime, datetime]]:
+    """Each dinner's cooking from the first minute to the last, steps out included.
+
+    The cook's stays labelled ``cooking`` less any short step out between
+    them (under fifteen minutes) joined into one spell: the hob is in use
+    through all of it, in an empty kitchen for the steps out.
+    """
+    spells: list[tuple[datetime, datetime]] = []
+    for a, b in _labelled_spans(history, "cooking"):
+        if spells and a - spells[-1][1] < timedelta(minutes=15):
+            spells[-1] = (spells[-1][0], b)
+        else:
+            spells.append((a, b))
+    return spells
+
+
+def _hob_runs(
+    history: AreaHistory, rng: random.Random
+) -> list[tuple[datetime, datetime]]:
+    """A hob's element cycling through each cooking spell.
+
+    It is on for twenty seconds to two minutes and off for ten to sixty,
+    again and again, until the spell ends. The element switches itself on and
+    off to hold its heat, so to a sensor that sees only that it flickers for
+    as long as the cook is at it, near the hob or not.
+    """
+    on: list[tuple[datetime, datetime]] = []
+    for a, b in _cooking_spells(history):
+        moment = a + timedelta(seconds=rng.uniform(5, 40))
+        while moment < b:
+            burn = timedelta(seconds=rng.uniform(20, 120))
+            on.append((moment, min(moment + burn, b)))
+            moment += burn + timedelta(seconds=rng.uniform(10, 60))
+    return on
+
+
 def _appliance_runs(
-    spec: ChannelSpec, history: AreaHistory, rng: random.Random, index: int
+    spec: ChannelSpec,
+    history: AreaHistory,
+    rng: random.Random,
+    index: int,
+    seed: int | str = 0,
 ) -> list[Run]:
     """An appliance doing what it does in a lived-in house.
 
@@ -923,6 +976,12 @@ def _appliance_runs(
             elif rng.random() < 0.75:
                 go = b + timedelta(minutes=rng.uniform(30, 90))
                 on.append((go, go + timedelta(minutes=rng.uniform(130, 160))))
+    elif kind == APPLIANCE_HOB:
+        # Its own stream, so a hob doesn't shift anything the kitchen draws.
+        hob_rng = random.Random(
+            f"hob:{seed}:{history.area.slug}:{index}:{history.start.isoformat()}"
+        )
+        on = _hob_runs(history, hob_rng)
     elif kind == APPLIANCE_LAMP:
         lit = _intersect_spans(awake, _dark_spans(history))
         on = [(a, b + timedelta(minutes=rng.uniform(0.5, 3))) for a, b in lit]
@@ -1416,7 +1475,7 @@ def _generate_sensor(
     elif spec.model == MODEL_DOOR and lived_in:
         sensor.runs = _door_runs(spec, history, rng, index)
     elif spec.model == MODEL_APPLIANCE and lived_in:
-        sensor.runs = _appliance_runs(spec, history, rng, index)
+        sensor.runs = _appliance_runs(spec, history, rng, index, seed)
     elif spec.model == MODEL_MEDIA and lived_in:
         sensor.runs, sensor.states = _media_runs(history, rng)
     else:
@@ -1580,8 +1639,6 @@ def generate(
         if people is not None:
             for channel, entities in area_entities(area).items():
                 spec = CHANNELS[channel]
-                if spec.activity is None:
-                    continue
                 for index in range(1, len(entities) + 1):
                     for kind, spans in _activities(spec, history, index).items():
                         history.activities.setdefault(kind, spans)
