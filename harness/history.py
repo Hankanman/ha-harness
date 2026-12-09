@@ -26,6 +26,7 @@ correlation analysis can be held against.
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
@@ -59,6 +60,7 @@ from .profiles import (
     MODEL_LOCK,
     MODEL_MEDIA,
     MODEL_MMWAVE,
+    MODEL_PAD,
     MODEL_PIR,
     MODEL_POWER,
     MODEL_WIFI,
@@ -464,9 +466,16 @@ def _pir_runs(spec: ChannelSpec, history: AreaHistory, rng: random.Random) -> li
     With a household, it also fires as someone walks in.
     """
     head_count = _presence_at(history.presence)
+    # Someone lying in bed awake on a tablet barely moves: to a PIR they are as
+    # still as a sleeper. (None unless a household has people do this.)
+    in_bed = _in_bed_counter(history)
 
     def moving(moment: datetime) -> float:
-        return spec.p_active(*head_count(moment))
+        awake, asleep = head_count(moment)
+        if in_bed is not None:
+            still = min(in_bed(moment), awake)
+            awake, asleep = awake - still, asleep + still
+        return spec.p_active(awake, asleep)
 
     bouts = _walk(history.start, history.end, moving, spec.mean_active_minutes, rng)
     awake_at = _presence_at(history.presence)
@@ -475,6 +484,8 @@ def _pir_runs(spec: ChannelSpec, history: AreaHistory, rng: random.Random) -> li
         if not bout.active:
             continue
         awake, _ = awake_at(bout.start)
+        if in_bed is not None:
+            awake -= min(in_bed(bout.start), awake)
         per_second = spec.trigger_rate * max(1, awake) / 60.0
         moment = bout.start + timedelta(seconds=rng.expovariate(per_second))
         while moment < bout.end:
@@ -765,6 +776,109 @@ def _desk_runs(
                 DESK_MIN_AWAY, timedelta(seconds=rng.expovariate(1.0 / away_mean))
             )
     return _alternating(detected, history.start, history.end)
+
+
+def _in_bed_counter(history: AreaHistory) -> Callable[[datetime], int] | None:
+    """How many people are lying in bed awake in this area at a moment.
+
+    ``None`` when nobody ever is (a household that doesn't give anyone a
+    ``bed_screen_minutes``), so the sensors that use it behave exactly as
+    they did before.
+    """
+    lists = []
+    for timeline in history.people.values():
+        spans = sorted(
+            (s.start, s.end)
+            for s in timeline
+            if s.place == history.area.slug and s.label == household.IN_BED
+        )
+        if spans:
+            lists.append((spans, [a for a, _ in spans]))
+    if not lists:
+        return None
+
+    def count(moment: datetime) -> int:
+        total = 0
+        for spans, starts in lists:
+            i = bisect_right(starts, moment) - 1
+            if i >= 0 and moment < spans[i][1]:
+                total += 1
+        return total
+
+    return count
+
+
+def _bed_spans(history: AreaHistory, side: int) -> list[tuple[datetime, datetime]]:
+    """When the person who sleeps on one side of the bed was in it.
+
+    Asleep or lying awake (``IN_BED``), merged, so a night is one stretch
+    broken only by a trip to the loo.
+    """
+    if history.residents is None:
+        return []
+    spans: list[tuple[datetime, datetime]] = []
+    for slug, timeline in history.people.items():
+        if household.bed_side(history.residents, slug, history.area.slug) != side:
+            continue
+        spans += [
+            (s.start, s.end)
+            for s in timeline
+            if s.place == history.area.slug
+            and (s.asleep or s.label == household.IN_BED)
+        ]
+    return _merge_spans(spans)
+
+
+def _pad_runs(
+    spec: ChannelSpec, history: AreaHistory, rng: random.Random, index: int
+) -> list[Run]:
+    """A pressure pad under one side of the bed: on while its sleeper is in it.
+
+    Index 1 is the left side, 2 the right, and each is on only while the
+    person who sleeps on that side is in bed, asleep or lying awake: a
+    partner on nights leaves their side off while the other's is on, and a
+    child climbing in presses neither. It notices someone settling after a
+    few seconds, clears ``release_seconds`` after they get up, and now and
+    then loses a sleeper who turns over (``sleeper_dropouts_per_hour``), for
+    a minute or few.
+
+    The room's PIR sees almost none of this, and its mmWave all of it.
+    """
+    release = timedelta(seconds=spec.release_seconds)
+    dropout_rate = spec.sleeper_dropouts_per_hour / 3600.0
+    detected: list[tuple[datetime, datetime]] = []
+    for a, b in _bed_spans(history, index):
+        moment = a + timedelta(seconds=rng.uniform(5, 60))
+        if moment >= b:
+            continue
+        if dropout_rate > 0:
+            drop = moment + timedelta(seconds=rng.expovariate(dropout_rate))
+            while drop < b:
+                detected.append((moment, drop))
+                moment = drop + timedelta(seconds=rng.uniform(60, 300))
+                drop = moment + timedelta(seconds=rng.expovariate(dropout_rate))
+        if moment < b:
+            detected.append((moment, b + release))
+    return _alternating(detected, history.start, history.end)
+
+
+def _activities(
+    spec: ChannelSpec, history: AreaHistory, index: int
+) -> dict[str, list[tuple[datetime, datetime]]]:
+    """The activity spans a partial-coverage sensor's truth is written as.
+
+    A pad gives each side's time in bed (``in_bed_left``, ``in_bed_right``)
+    and when anyone was lying awake (``in_bed_awake``), the evenings a PIR
+    can't see. Anything else is tied to one label (a desk's ``work``).
+    """
+    if spec.model == MODEL_PAD:
+        side = "left" if index == 1 else "right"
+        return {
+            f"in_bed_{side}": _bed_spans(history, index),
+            "in_bed_awake": _labelled_spans(history, household.IN_BED),
+        }
+    assert spec.activity is not None
+    return {spec.activity: _labelled_spans(history, spec.activity)}
 
 
 def _appliance_runs(
@@ -1266,6 +1380,9 @@ def _generate_sensor(
         # sensors as they were.
         desk_rng = random.Random(f"desk:{seed}:{entity_id}:{history.start.isoformat()}")
         sensor.runs = _desk_runs(spec, history, desk_rng)
+    elif spec.model == MODEL_PAD and lived_in:
+        pad_rng = random.Random(f"pad:{seed}:{entity_id}:{history.start.isoformat()}")
+        sensor.runs = _pad_runs(spec, history, pad_rng, index)
     elif spec.model == MODEL_LOCK and lived_in:
         sensor.runs = _lock_runs(spec, history, rng)
     elif spec.model == MODEL_COVER and lived_in:
@@ -1434,10 +1551,13 @@ def generate(
                     )
                 )
         if people is not None:
-            for channel in area.channels:
-                activity = CHANNELS[channel].activity
-                if activity and activity not in history.activities:
-                    history.activities[activity] = _labelled_spans(history, activity)
+            for channel, entities in area_entities(area).items():
+                spec = CHANNELS[channel]
+                if spec.activity is None:
+                    continue
+                for index in range(1, len(entities) + 1):
+                    for kind, spans in _activities(spec, history, index).items():
+                        history.activities.setdefault(kind, spans)
 
         histories[area.slug] = history
     return histories

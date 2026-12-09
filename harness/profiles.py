@@ -49,6 +49,9 @@ MODEL_MEDIA = "media"
 #: the person is seated at it and off while they stand, fidget or do something
 #: else (``history._desk_runs``). With a household; a chain without.
 MODEL_DESK = "desk"
+#: A pressure pad under one side of a bed (``history._pad_runs``): on while
+#: that side's sleeper is in bed, asleep or lying awake. With a household.
+MODEL_PAD = "pad"
 
 #: Floors an area can be on: id -> (name, level).
 FLOORS: dict[str, tuple[str, int]] = {
@@ -302,6 +305,19 @@ CHANNELS: dict[str, ChannelSpec] = {
         p_active_occupied=0.75,
         mean_active_minutes=30.0,
         release_seconds=120.0,
+    ),
+    # A pressure pad under one side of the bed: index 1 is the left side, 2
+    # the right. On while that side's sleeper is in bed, asleep or lying
+    # awake on a tablet or the TV, where a PIR sees almost nothing. It takes
+    # a minute to notice someone settle, clears a minute after they get up,
+    # and now and then loses a sleeper who turns over for a few minutes.
+    "bed_pad": ChannelSpec(
+        domain="binary_sensor",
+        device_class="occupancy",
+        model=MODEL_PAD,
+        activity="in_bed",
+        release_seconds=60.0,
+        sleeper_dropouts_per_hour=0.25,
     ),
     "door": ChannelSpec(
         domain="binary_sensor",
@@ -1108,14 +1124,41 @@ _STUDY_DESK_NO_PIR = replace(
 )
 
 
-def _with_area(base: str, area: AreaSpec, name: str, description: str) -> Profile:
-    """Profile ``base`` with the area of ``area``'s slug swapped for ``area``."""
+def _with_area(
+    base: str,
+    area: AreaSpec,
+    name: str,
+    description: str,
+    *,
+    household: Household | None = None,
+) -> Profile:
+    """Profile ``base`` with the area of ``area``'s slug swapped for ``area``.
+
+    Args:
+        base: The profile to start from.
+        area: The area that replaces the one with its slug.
+        name: The new profile's name.
+        description: The new profile's description.
+        household: A household to live in it instead of the base's.
+    """
     profile = PROFILES[base]
     return replace(
         profile,
         name=name,
         description=description,
         areas=tuple(area if a.slug == area.slug else a for a in profile.areas),
+        household=household if household is not None else profile.household,
+    )
+
+
+def _in_bed_awake(household: Household, minutes: float, *slugs: str) -> Household:
+    """``household`` with some people lying in bed awake before sleep."""
+    return replace(
+        household,
+        people=tuple(
+            replace(p, bed_screen_minutes=minutes) if p.slug in slugs else p
+            for p in household.people
+        ),
     )
 
 
@@ -1153,6 +1196,33 @@ PROFILES["couple-desk"] = _with_area(
     "couple-desk",
     "The couple profile with a PC-in-use sensor at the Office desk, where "
     "the partner works from home every weekday.",
+)
+
+# Pressure pads under each side of the parents' bed, and the parents lying in
+# bed awake on a tablet or the TV before sleep (about 45 minutes): the
+# evenings a bedroom PIR sees almost nothing of and a pad sees all of. The
+# household's evenings change with it, so unlike the desk variants these
+# aren't the base profile's other rooms byte for byte.
+PROFILES["family-pads"] = _with_area(
+    "family",
+    replace(_BEDROOM, channels={**_BEDROOM.channels, "bed_pad": 2}),
+    "family-pads",
+    "The family profile with a pressure pad under each side of the parents' "
+    "bed (bedroom_bed_pad_1 left, _2 right), and the parents lying in bed "
+    "awake on a tablet before sleep.",
+    household=_in_bed_awake(FAMILY, 45.0, "alex", "sam"),
+)
+# The couple's bedroom has a PIR and no mmWave, so a sleeper is seen only by
+# the pad; and a partner on nights leaves one side empty.
+_COUPLE_BEDROOM = PROFILES["couple"].area("bedroom")
+PROFILES["couple-pads"] = _with_area(
+    "couple",
+    replace(_COUPLE_BEDROOM, channels={**_COUPLE_BEDROOM.channels, "bed_pad": 2}),
+    "couple-pads",
+    "The couple profile with a pressure pad under each side of the bed "
+    "(bedroom_bed_pad_1 left, _2 right). The nurse's night shifts leave the "
+    "other side to sleep alone; both lie awake on a tablet before sleep.",
+    household=_in_bed_awake(COUPLE, 40.0, "priya", "tom"),
 )
 
 DEFAULT_PROFILE = "house"

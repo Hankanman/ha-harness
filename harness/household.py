@@ -55,6 +55,9 @@ PARENTS_BEDROOM = "bedroom"
 #: Stand-in for "this person's own bedroom" in the place weights.
 OWN_ROOM = "own_room"
 
+#: Label of a stay lying in bed awake (``Person.bed_screen_minutes``).
+IN_BED = "in bed"
+
 #: Local hour a household day starts (and the previous one ends).
 DAY_START = 4.0
 #: The same moment, as an hour of the day it ends.
@@ -150,6 +153,11 @@ class Person:
             ``None``.
         dwell_minutes: Mean minutes per stay in each place, overriding
             ``_DWELL`` for this person.
+        bed_screen_minutes: Mean minutes they lie in bed awake before sleep,
+            on a tablet or the TV, labelled ``IN_BED``. Zero keeps the short
+            "winding down" the household has always had. Someone in bed
+            awake barely moves, so a PIR sees little of it and a bed pad
+            sees all of it.
     """
 
     slug: str
@@ -160,6 +168,7 @@ class Person:
     phone: bool = True
     sleep_sensor: str | None = None
     dwell_minutes: dict[str, float] = field(default_factory=dict)
+    bed_screen_minutes: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -1294,9 +1303,16 @@ def _home_stretch(
         fixed.append((tail - length, tail, HALLWAY, "heading out"))
         tail -= length
     if to_bed:
-        settle = max(3.0, rng.gauss(15.0, 8.0)) / 60.0
+        # One draw either way, so a household that doesn't set
+        # ``bed_screen_minutes`` draws exactly what it always has.
+        screen = person.bed_screen_minutes
+        if screen > 0:
+            settle = max(10.0, rng.gauss(screen, screen / 3.0)) / 60.0
+        else:
+            settle = max(3.0, rng.gauss(15.0, 8.0)) / 60.0
         if person.role != INFANT:
-            fixed.append((tail - settle, tail, person.bedroom, "winding down"))
+            label = IN_BED if screen > 0 else "winding down"
+            fixed.append((tail - settle, tail, person.bedroom, label))
             tail -= settle
             wash = max(2.0, rng.gauss(6.0, 2.0)) / 60.0
             fixed.append((tail - wash, tail, BATHROOM, "bedtime"))
@@ -1988,6 +2004,22 @@ def comings_and_goings(
                 result.append(Departure(after.start, person, True, before.label))
     result.sort(key=lambda d: d.at)
     return result
+
+
+def bed_side(household: Household, slug: str, place: str) -> int | None:
+    """Which side of a shared bed a person sleeps on: 1 (left), 2 (right).
+
+    Sides go in the order the household lists the people who sleep in
+    ``place``, so they never change; a person who sleeps alone (a partner on
+    nights, away) keeps their own side. Children don't take a side, since a
+    child climbing in is in the middle, not on a pad. ``None`` for someone
+    who doesn't sleep there.
+    """
+    sleepers = [p for p in household.people if p.bedroom == place and p.role != INFANT]
+    for side, person in enumerate(sleepers[:2], start=1):
+        if person.slug == slug:
+            return side
+    return None
 
 
 def anyone_home(people: dict[str, list[Segment]]) -> list[tuple[datetime, datetime]]:

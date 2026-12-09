@@ -154,6 +154,8 @@ adds it in all three places.
 | `family-desk` | `family` with a [PC-in-use sensor](#what-the-sensors-do) (`binary_sensor.study_desk_1`) at the Study desk, beside the PIR and a 30 s mmWave (`study_mmwave_1`) in place of the slow one. Every other room is `family`'s, byte for byte. The parent who works there does so about two weekdays in five. |
 | `family-desk-nopir` | `family-desk` without the Study's PIR: the desk and one room-wide mmWave, as in a real Study. About a quarter of the mmWave's onsets in a work stay have nothing else on, the case that a partial-coverage sensor vetoing a lone onset (#798) fails. |
 | `couple-desk` | `couple` with the same desk in the Office (`binary_sensor.office_desk_1`), where the partner works from home every weekday: a dense run of work stays. |
+| `family-pads` | `family` with a pressure pad under each side of the parents' bed (`binary_sensor.bedroom_bed_pad_1` left, `_2` right), and the parents lying in bed awake on a tablet for about 45 minutes before sleep. The household's evenings change with it, so the other rooms are not `family`'s byte for byte. |
+| `couple-pads` | `couple` with the same pair of pads. The bedroom has a PIR and no mmWave, so only the pad sees a sleeper, and the nurse's night shifts leave the other side to sleep alone. |
 
 Profiles live in `harness/profiles.py`. Adding one is a `Profile` entry in
 `PROFILES`; adding a sensor class is a `ChannelSpec` in `CHANNELS`; a
@@ -274,6 +276,16 @@ presence sensors. The harness models each as the hardware behaves:
   room is occupied only some of the time. Tune it with `onset_share`,
   `p_active_occupied`, `mean_active_minutes` and `release_seconds` on its
   `ChannelSpec`. `family-desk`, `family-desk-nopir` and `couple-desk` carry it.
+- **Bed pads** (`bed_pad`, two per bed, device class `occupancy`): index 1 is
+  the left side, 2 the right, in the order the household lists the people who
+  sleep there. Each is on only while the person on its side is in bed, asleep
+  or lying awake (`Person.bed_screen_minutes`, on a tablet or the TV). A
+  partner on nights leaves their side off while the other's is on; a child
+  who climbs in presses neither. A pad notices someone settling within a
+  minute, clears a minute after they get up, and now and then loses a sleeper
+  who turns over, for a few minutes. Someone lying awake barely moves, so the
+  room's PIR sees almost none of it (it fires once as they walk in), while the
+  mmWave and the pad see all of it. `family-pads` and `couple-pads` carry it.
 
 mmWave is where real homes put it: the living room (alongside its PIRs),
 the bathroom (where a shower screen blinds the PIR, #676), the parents'
@@ -520,7 +532,9 @@ One line per record: `{"window": [...]}` (the time covered), `{"gap": [...]}`
 (time not driven), `{"area": "Study", "span": [...]}` (occupied), and, for an
 area with a partial-coverage sensor, `{"activity": {"kind": "work", "area":
 "Study", "span": [...]}}`: when someone was doing the activity the sensor is
-tied to. Read them with `harness.score.read_truth`, which returns
+tied to. The kinds so far are `work` (a desk), and for bed pads `in_bed_left`
+and `in_bed_right` (each side's time in bed, asleep or awake) and
+`in_bed_awake` (anyone lying awake, the evenings a PIR can't see). Read them with `harness.score.read_truth`, which returns
 `Truth.covered`, `.occupied` (by area name) and `.activities` (by
 `(area name, kind)`), and skips any record type it doesn't know. A sensor's own
 on-spans are not in the truth; they are in the recorder. A grader works out

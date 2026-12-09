@@ -56,6 +56,7 @@ DEVICE_MODELS: dict[str, str] = {
     "media": "TV",
     "appliance": "Smart plug",
     "desk": "PC in use",
+    "bed_pad": "Bed occupancy pad",
     "door": "Contact sensor",
     "window": "Contact sensor",
     "custom_binary": "Generic binary sensor",
