@@ -86,7 +86,10 @@ jobs:
           VERSION: ${{ needs.check.outputs.version }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Only the two files a bump may change are taken from the artifact.
+          # Only the two files a bump may change are taken from the artifact,
+          # and pyproject.toml only if it differs by version numbers alone:
+          # `build` builds from it, so it must not carry build configuration.
+          python3 scripts/check_bump.py pyproject.toml handoff/pyproject.toml
           cp handoff/pyproject.toml handoff/uv.lock .
           changed=$(git diff --name-only | sort | tr '\n' ' ')
           [ "$changed" = "pyproject.toml uv.lock " ] || { echo "unexpected changes: $changed"; exit 1; }
