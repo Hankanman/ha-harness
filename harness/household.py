@@ -181,7 +181,7 @@ class Household:
             trip sensors like anyone, but have no phone on the household's
             trackers, no person entity and no sleep sensor, and the
             harness's own "who's home" counts only the residents.
-        pet: An animal that lives there. It is never occupancy, but it
+        pets: The animals that live there. It is never occupancy, but it
             trips sensors: a PIR as it wanders in, an mmWave now and then.
         places: The plans' generic places (``KITCHEN``, ``BATHROOM``,
             ``HALLWAY``...) mapped onto this house's rooms, for a house laid
@@ -199,7 +199,7 @@ class Household:
     name: str
     people: tuple[Person, ...]
     visitors: tuple[Person, ...] = ()
-    pet: Person | None = None
+    pets: tuple[Person, ...] = ()
     places: dict[str, str] = field(default_factory=dict)
     doors: tuple[tuple[str, str], ...] = ()
 
@@ -345,7 +345,7 @@ FAMILY = Household(
             phone=False,
         ),
     ),
-    pet=Person("pepper", "Pepper the cat", 4, PET, PARENTS_BEDROOM, phone=False),
+    pets=(Person("pepper", "Pepper the cat", 4, PET, PARENTS_BEDROOM, phone=False),),
 )
 
 
@@ -380,7 +380,7 @@ COUPLE = Household(
         Person("friend", "A friend", 38, GUEST, "", phone=False),
     ),
     # Sleeps in the kitchen, follows Tom up to the office, out on the walks.
-    pet=Person("biscuit", "Biscuit the dog", 6, DOG, LIVING_KITCHEN, phone=False),
+    pets=(Person("biscuit", "Biscuit the dog", 6, DOG, LIVING_KITCHEN, phone=False),),
     places={
         HALLWAY: HALL,
         KITCHEN: LIVING_KITCHEN,
@@ -1614,9 +1614,9 @@ def family_day(
     for visitor in household.visitors:
         rng = random.Random(f"{seed}:{visitor.slug}:{day.isoformat()}")
         days[visitor.slug] = segments(_visitor_day(visitor, ctx, rng))
-    if household.pet is not None:
-        rng = random.Random(f"{seed}:{household.pet.slug}:{day.isoformat()}")
-        days[household.pet.slug] = segments(_pet_day(household.pet, ctx, rng, seed))
+    for pet in household.pets:
+        rng = random.Random(f"{seed}:{pet.slug}:{day.isoformat()}")
+        days[pet.slug] = segments(_pet_day(pet, ctx, rng, seed))
     if household.places:
         days = {
             slug: [
@@ -1746,9 +1746,11 @@ def timelines(
     overlap.
     """
     whole = _whole_days(household, start=start, end=end, time_zone=time_zone, seed=seed)
-    pet = household.pet.slug if household.pet is not None else None
+    pets = {pet.slug for pet in household.pets}
     return {
-        slug: _clip(joined, start, end) for slug, joined in whole.items() if slug != pet
+        slug: _clip(joined, start, end)
+        for slug, joined in whole.items()
+        if slug not in pets
     }
 
 
@@ -1760,15 +1762,19 @@ def pet_timeline(
     time_zone: str,
     seed: int | str,
 ) -> list[Segment]:
-    """The pet's timeline over ``[start, end)`` (empty without a pet).
+    """Every pet's stays over ``[start, end)``, in order of arrival.
 
     Kept apart from :func:`timelines`, which is people: a cat is never
-    occupancy, only something that trips sensors.
+    occupancy, only something that trips sensors. Stays of different pets
+    may overlap.
     """
-    if household.pet is None:
+    if not household.pets:
         return []
     whole = _whole_days(household, start=start, end=end, time_zone=time_zone, seed=seed)
-    return _clip(whole[household.pet.slug], start, end)
+    return sorted(
+        (stay for pet in household.pets for stay in _clip(whole[pet.slug], start, end)),
+        key=lambda stay: stay.start,
+    )
 
 
 def _clip(timeline: list[Segment], start: datetime, end: datetime) -> list[Segment]:
