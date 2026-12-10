@@ -100,7 +100,8 @@ A house can also have its own people. `Person.plan` gives someone their own
 day in place of a role's (the plan is the whole day: no routine is added to
 it), `Person.weights` says where they spend their time, and a pet with
 `follows` keeps company with whoever is at home, staying out of the
-household's `shut_to_pets` rooms.
+household's `shut_to_pets` rooms. An `Out` labelled `WITH_PETS` (a night at
+friends) takes those pets along.
 
 A profile's name must not be one the harness already has. The `aod` plugin and
 the rest work with it as with any other.

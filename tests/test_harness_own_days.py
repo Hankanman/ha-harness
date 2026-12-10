@@ -9,6 +9,7 @@ from harness.household import (
     DAY_START,
     IN_BED,
     OUT,
+    WITH_PETS,
     Anchor,
     DayPlan,
     Household,
@@ -96,6 +97,17 @@ def test_a_pet_stays_with_its_person_but_not_in_a_shut_room() -> None:
         elif not person.home:
             assert dog.place in ("kitchen", "hallway")
     assert together > 100
+
+
+def test_a_pet_goes_away_with_its_people() -> None:
+    def away(ctx, rng, seed) -> DayPlan:
+        return DayPlan(wake=7.0, bed=23.0, outs=[Out(10.0, 16.0, WITH_PETS)])
+
+    lives = replace(HOME, people=(replace(ANNE, plan=away),)).lives(**WINDOW)
+
+    for day in range(1, 6):
+        noon = START + timedelta(days=day, hours=12)
+        assert _at(lives.pet, noon).place == OUT
 
 
 def test_with_the_door_open_the_pet_comes_in() -> None:

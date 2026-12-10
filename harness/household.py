@@ -1507,12 +1507,19 @@ def _overlay(timeline: list[Segment], patch: Segment) -> list[Segment]:
     return result
 
 
+#: The label of an ``Out`` that pets go on too (``Person.follows``).
+WITH_PETS = "away with the pets"
+
+
 def _following(
     alone: list[Segment],
     leaders: Sequence[list[Segment]],
     shut: tuple[str, ...],
 ) -> list[Segment]:
-    """A pet's day beside people: with the first one at home, else ``alone``."""
+    """A pet's day beside people: with the first one at home, else ``alone``.
+
+    With nobody at home and any of them out ``WITH_PETS``, the pet is too.
+    """
     moments = sorted(
         {
             m
@@ -1542,6 +1549,12 @@ def _following(
                 place = leader.place
             elif result:
                 place = result[-1].place
+        elif any(
+            s.label == WITH_PETS and s.start <= start < s.end
+            for timeline in leaders
+            for s in timeline
+        ):
+            place, asleep = OUT, False
         result.append(Segment(start, end, place, asleep))
     return _merged(result)
 
