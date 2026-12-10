@@ -30,8 +30,8 @@ import re
 from typing import Any
 
 from .. import mock_config, storage
-from ..household import VACATION_SENSOR
 from ..profiles import AreaSpec, Profile, area_entities
+from ..timeline import VACATION_SENSOR
 from . import BuildContext, Configured, Plugin, PluginError
 
 DOMAIN = "area_occupancy"

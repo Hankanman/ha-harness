@@ -33,7 +33,7 @@ from zoneinfo import ZoneInfo
 from astral import LocationInfo
 from astral.sun import elevation
 
-from . import household
+from .timeline import LATITUDE, LONGITUDE
 
 if TYPE_CHECKING:
     from .history import AreaHistory
@@ -68,9 +68,7 @@ BLIND_FACTOR = 0.05
 DARK_LUX = 80.0
 LIGHT_LUX = 300.0
 
-_OBSERVER = LocationInfo(
-    latitude=household.LATITUDE, longitude=household.LONGITUDE
-).observer
+_OBSERVER = LocationInfo(latitude=LATITUDE, longitude=LONGITUDE).observer
 
 
 def outdoor_temperature(moment: datetime) -> float:

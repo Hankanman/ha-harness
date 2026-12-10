@@ -34,15 +34,21 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, time, timedelta
 from itertools import pairwise
 import random
+from typing import Any
 from zoneinfo import ZoneInfo
 
-from astral import LocationInfo
-from astral.sun import sun
-
-#: Not at home.
-OUT = "out"
-#: At home, somewhere no profile area covers (garden, utility, landing).
-ELSEWHERE = "elsewhere"
+from .timeline import (
+    ELSEWHERE,
+    IN_BED,
+    LOADING,
+    OUT,
+    SLEEP_BINARY,
+    SLEEP_CONFIDENCE,
+    TO_DRYER,
+    UNLOADING,
+    Lives,
+    Segment,
+)
 
 HALLWAY = "hallway"
 KITCHEN = "kitchen"
@@ -59,9 +65,6 @@ PARENTS_BEDROOM = "bedroom"
 #: Stand-in for "this person's own bedroom" in the place weights.
 OWN_ROOM = "own_room"
 
-#: Label of a stay lying in bed awake (``Person.bed_screen_minutes``).
-IN_BED = "in bed"
-
 #: Local hour a household day starts (and the previous one ends).
 DAY_START = 4.0
 #: The same moment, as an hour of the day it ends.
@@ -69,11 +72,6 @@ DAY_END = DAY_START + 24.0
 
 #: Shortest stay worth a segment, in hours (anything shorter merges away).
 _MIN_STAY = 2.0 / 60.0
-
-#: Template sensor that is on while the household has set vacation mode.
-VACATION_SENSOR = "binary_sensor.vacation_mode"
-#: Template sensor that is on while anyone is home.
-ANYONE_HOME_SENSOR = "binary_sensor.anyone_home"
 
 # School and university calendars, as (month, day) inclusive ranges. These
 # are the shape of an English year rather than any one county's dates; they
@@ -112,31 +110,6 @@ def _in_ranges(
         elif key >= first or key <= last:
             return True
     return False
-
-
-@dataclass(frozen=True, slots=True)
-class Segment:
-    """A stretch of one person's time in one place.
-
-    Attributes:
-        start: Start, aware UTC.
-        end: End, aware UTC.
-        place: Where they were: ``OUT``, ``ELSEWHERE`` or a place name.
-        asleep: Whether they were asleep (only ever at home).
-        label: Why: ``"school"``, ``"work"``, ``"dinner"`` and so on, for
-            the simulation's log.
-    """
-
-    start: datetime
-    end: datetime
-    place: str
-    asleep: bool = False
-    label: str = ""
-
-    @property
-    def home(self) -> bool:
-        """Whether they were at home."""
-        return self.place != OUT
 
 
 @dataclass(frozen=True, slots=True)
@@ -185,6 +158,11 @@ class Person:
     bed_screen_minutes: float = 0.0
     steps_out_cooking: bool = False
     does_laundry: bool = False
+
+    @property
+    def takes_bed_side(self) -> bool:
+        """Children don't: one climbing in is in the middle, not on a pad."""
+        return self.role != INFANT
 
 
 @dataclass(frozen=True, slots=True)
@@ -256,6 +234,18 @@ class Household:
             here = came[here]
         return path[::-1]
 
+    def lives(
+        self, *, start: datetime, end: datetime, time_zone: str, seed: int | str
+    ) -> Lives:
+        """What everyone did over ``[start, end)`` (``timeline.Residents``)."""
+        window: dict[str, Any] = {
+            "start": start,
+            "end": end,
+            "time_zone": time_zone,
+            "seed": seed,
+        }
+        return Lives(timelines(self, **window), pet_timeline(self, **window))
+
     def person(self, role: str) -> Person:
         """The person with a role."""
         for person in self.people:
@@ -283,10 +273,6 @@ SECONDARY_FRIEND = "secondary_friend"
 INFANT_FRIEND = "infant_friend"
 PET = "pet"
 DOG = "dog"
-
-#: Sleep sensor kinds: on/off while asleep, or a 0-100 sleep confidence.
-SLEEP_BINARY = "binary"
-SLEEP_CONFIDENCE = "confidence"
 
 
 # Both sleep sensor kinds the integration reads, and one person without a
@@ -1262,12 +1248,6 @@ def _shared_anchors(person: Person, ctx: DayContext) -> list[_Anchor]:
     return anchors
 
 
-#: The labels of the three visits a wash takes (``_laundry_anchors``).
-LOADING = "loading the washer"
-TO_DRYER = "moving the wash to the dryer"
-UNLOADING = "unloading the dryer"
-
-
 def _laundry_anchors(person: Person, ctx: DayContext) -> list[_Anchor]:
     """The three visits to the utility room on a washing day, or none.
 
@@ -1988,89 +1968,6 @@ def phone_reports(
 
 
 @dataclass(frozen=True, slots=True)
-class Presence:
-    """How many people were in an area, and how many of them asleep.
-
-    Attributes:
-        start: Start, aware UTC.
-        end: End, aware UTC.
-        awake: People there and awake.
-        asleep: People there and asleep.
-    """
-
-    start: datetime
-    end: datetime
-    awake: int
-    asleep: int
-
-
-def area_presence(people: dict[str, list[Segment]], place: str) -> list[Presence]:
-    """Stretches when anyone was in a place, with head counts."""
-    events: list[tuple[datetime, int, int]] = []
-    for timeline in people.values():
-        for segment in timeline:
-            if segment.place != place:
-                continue
-            awake, asleep = (0, 1) if segment.asleep else (1, 0)
-            events.append((segment.start, awake, asleep))
-            events.append((segment.end, -awake, -asleep))
-    events.sort(key=lambda e: e[0])
-    result: list[Presence] = []
-    awake = asleep = 0
-    index = 0
-    while index < len(events):
-        moment = events[index][0]
-        while index < len(events) and events[index][0] == moment:
-            awake += events[index][1]
-            asleep += events[index][2]
-            index += 1
-        if index < len(events):
-            following = events[index][0]
-            if awake + asleep > 0 and following > moment:
-                if (
-                    result
-                    and result[-1].end == moment
-                    and (result[-1].awake, result[-1].asleep) == (awake, asleep)
-                ):
-                    result[-1] = replace(result[-1], end=following)
-                else:
-                    result.append(Presence(moment, following, awake, asleep))
-    return result
-
-
-def entries(people: dict[str, list[Segment]], place: str) -> list[datetime]:
-    """Every moment someone walked into a place."""
-    moments: list[datetime] = []
-    for timeline in people.values():
-        # Not the window's first segment: being there at the start isn't
-        # walking in.
-        for before, segment in pairwise(timeline):
-            if segment.place == place and before.place != place:
-                moments.append(segment.start)
-    return sorted(moments)
-
-
-def exits(people: dict[str, list[Segment]], place: str) -> list[datetime]:
-    """Every moment someone walked out of a place."""
-    moments: list[datetime] = []
-    for timeline in people.values():
-        for segment, after in pairwise(timeline):
-            if segment.place == place and after.place != place:
-                moments.append(segment.end)
-    return sorted(moments)
-
-
-def front_door(people: dict[str, list[Segment]]) -> list[datetime]:
-    """Every moment someone left or came home."""
-    moments: list[datetime] = []
-    for timeline in people.values():
-        for before, after in pairwise(timeline):
-            if before.home != after.home:
-                moments.append(after.start)
-    return sorted(set(moments))
-
-
-@dataclass(frozen=True, slots=True)
 class Departure:
     """Someone leaving or coming home, for the simulation."""
 
@@ -2093,182 +1990,6 @@ def comings_and_goings(
                 result.append(Departure(after.start, person, True, before.label))
     result.sort(key=lambda d: d.at)
     return result
-
-
-def bed_side(household: Household, slug: str, place: str) -> int | None:
-    """Which side of a shared bed a person sleeps on: 1 (left), 2 (right).
-
-    Sides go in the order the household lists the people who sleep in
-    ``place``, so they never change; a person who sleeps alone (a partner on
-    nights, away) keeps their own side. Children don't take a side, since a
-    child climbing in is in the middle, not on a pad. ``None`` for someone
-    who doesn't sleep there.
-    """
-    sleepers = [p for p in household.people if p.bedroom == place and p.role != INFANT]
-    for side, person in enumerate(sleepers[:2], start=1):
-        if person.slug == slug:
-            return side
-    return None
-
-
-def anyone_home(people: dict[str, list[Segment]]) -> list[tuple[datetime, datetime]]:
-    """Stretches when at least one person was home."""
-    return _union(people, lambda segment: segment.home)
-
-
-def awake_at_home(
-    people: dict[str, list[Segment]],
-) -> list[tuple[datetime, datetime]]:
-    """Stretches when at least one person was home and awake."""
-    return _union(people, lambda segment: segment.home and not segment.asleep)
-
-
-def phone_counts(
-    household: Household, people: dict[str, list[Segment]], places: Iterable[str]
-) -> list[tuple[datetime, int]]:
-    """How many phones were within reach of an access point, as it changed.
-
-    Phones go where their owners go (the five-year-old has none). An access
-    point covers a set of places, as one downstairs and one upstairs do in
-    a real house.
-
-    Returns:
-        ``(moment, count)`` at the window start and at every change.
-    """
-    covered = set(places)
-    events: list[tuple[datetime, int]] = []
-    start: datetime | None = None
-    for person in household.people:
-        if not person.phone:
-            continue
-        for segment in people[person.slug]:
-            start = segment.start if start is None else min(start, segment.start)
-            if segment.place in covered:
-                events += [(segment.start, 1), (segment.end, -1)]
-    if start is None:
-        return []
-    events.sort()
-    counts = [(start, 0)]
-    count = 0
-    for moment, delta in events:
-        count += delta
-        if moment == counts[-1][0]:
-            counts[-1] = (moment, count)
-        elif count != counts[-1][1]:
-            counts.append((moment, count))
-    return counts
-
-
-#: Where the harness's house is (central London), for sunrise and sunset.
-LATITUDE = 51.5
-LONGITUDE = -0.12
-
-
-def sun_times(day: date, tz: ZoneInfo) -> tuple[datetime, datetime]:
-    """Sunrise and sunset at the house on a local date, aware UTC."""
-    observer = LocationInfo(latitude=LATITUDE, longitude=LONGITUDE).observer
-    times = sun(observer, date=day, tzinfo=tz)
-    return times["sunrise"].astimezone(UTC), times["sunset"].astimezone(UTC)
-
-
-def is_dark(moment: datetime, tz: ZoneInfo) -> bool:
-    """Whether it is dark outside at a moment (before sunrise or after sunset)."""
-    rise, set_ = sun_times(moment.astimezone(tz).date(), tz)
-    return moment < rise or moment >= set_
-
-
-def blind_moves(
-    people: dict[str, list[Segment]],
-    place: str,
-    *,
-    bedroom: bool,
-    start: datetime,
-    end: datetime,
-    tz: ZoneInfo,
-) -> tuple[bool, list[tuple[datetime, bool]]]:
-    """When a room's blinds are opened and closed.
-
-    Someone opens them, so it happens the first time someone awake is in
-    the room after the day's opening time, and they are closed the first
-    time someone is in after its closing time. A bedroom's open once its
-    sleepers are up (from 06:00) and close when someone goes up for the
-    night (from 19:30, or sunset if later); anywhere else they follow the
-    daylight. Nobody in all day, nobody moves them.
-
-    Returns:
-        Whether they are open at ``start``, then ``(moment, opened)`` for
-        each move.
-    """
-    # Awake in the room, or waking in it: someone getting up opens the
-    # blinds on their way out to the bathroom.
-    awake = sorted(
-        (segment.start, segment.end)
-        if not segment.asleep
-        else (segment.end, segment.end + timedelta(minutes=1))
-        for timeline in people.values()
-        for segment in timeline
-        if segment.place == place
-    )
-
-    def first_in(after: datetime, before: datetime) -> datetime | None:
-        for a, b in awake:
-            if b > after and a < before:
-                return max(a, after)
-        return None
-
-    moves: list[tuple[datetime, bool]] = []
-    day = start.astimezone(tz).date()
-    last = end.astimezone(tz).date()
-    while day <= last:
-        rise, set_ = sun_times(day, tz)
-        local_midnight = datetime.combine(day, time(), tzinfo=tz).astimezone(UTC)
-        six = local_midnight + timedelta(hours=6)
-        open_after = six if bedroom else max(six, rise)
-        close_after = (
-            max(local_midnight + timedelta(hours=19.5), set_) if bedroom else set_
-        )
-        midnight = local_midnight + timedelta(days=1)
-        # Nobody opens the blinds with under an hour of the day left.
-        if (
-            opened := first_in(open_after, close_after - timedelta(hours=1))
-        ) is not None:
-            moves.append((opened, True))
-        if (closed := first_in(close_after, midnight)) is not None:
-            moves.append((closed, False))
-        day += timedelta(days=1)
-
-    local = start.astimezone(tz)
-    rise, set_ = sun_times(local.date(), tz)
-    initially_open = rise <= start < set_ and local.hour >= 8
-    return initially_open, [(m, o) for m, o in moves if start <= m < end]
-
-
-def _union(
-    people: dict[str, list[Segment]], keep: Callable[[Segment], bool]
-) -> list[tuple[datetime, datetime]]:
-    """Stretches when anyone's segment passes ``keep``."""
-    events: list[tuple[datetime, int]] = []
-    for timeline in people.values():
-        for segment in timeline:
-            if keep(segment):
-                events.append((segment.start, 1))
-                events.append((segment.end, -1))
-    events.sort(key=lambda e: (e[0], e[1]))
-    spans: list[tuple[datetime, datetime]] = []
-    count = 0
-    opened: datetime | None = None
-    for moment, delta in events:
-        count += delta
-        if count > 0 and opened is None:
-            opened = moment
-        elif count == 0 and opened is not None:
-            if moment > opened:
-                if spans and spans[-1][1] == opened:
-                    spans[-1] = (spans[-1][0], moment)
-                else:
-                    spans.append((opened, moment))
-            opened = None
-    return spans
 
 
 def vacation_spans(

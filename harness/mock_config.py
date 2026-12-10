@@ -28,7 +28,6 @@ from typing import Any
 
 import yaml
 
-from .household import LATITUDE, LONGITUDE, SLEEP_CONFIDENCE, Person
 from .profiles import (
     CHANNELS,
     FAULT_OFFLINE,
@@ -38,6 +37,7 @@ from .profiles import (
     Profile,
     entity_id,
 )
+from .timeline import LATITUDE, LONGITUDE, SLEEP_CONFIDENCE, Resident as Person
 
 #: Prefix for the helper entities that drive the mock sensors.
 KNOB_PREFIX = "mock"
@@ -45,7 +45,7 @@ KNOB_PREFIX = "mock"
 #: The harness's own integration, which provides the mock devices.
 DEVICES_DOMAIN = "harness_devices"
 
-#: The helper behind ``household.VACATION_SENSOR``.
+#: The helper behind ``timeline.VACATION_SENSOR``.
 VACATION_KNOB = f"input_boolean.{KNOB_PREFIX}_household_vacation"
 
 #: What each channel's device is, for the device registry.

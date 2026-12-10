@@ -37,8 +37,7 @@ from zoneinfo import ZoneInfo
 
 from homeassistant.util import dt as dt_util
 
-from . import environment, household
-from .household import Presence
+from . import environment
 from .profiles import (
     APPLIANCE_DISHWASHER,
     APPLIANCE_DRYER,
@@ -76,6 +75,25 @@ from .profiles import (
     ChannelSpec,
     Profile,
     area_entities,
+)
+from .timeline import (
+    IN_BED,
+    LOADING,
+    TO_DRYER,
+    UNLOADING,
+    Presence,
+    Residents,
+    Segment,
+    area_presence,
+    awake_at_home,
+    bed_side,
+    blind_moves,
+    entries,
+    exits,
+    front_door,
+    is_dark,
+    phone_counts,
+    sun_times,
 )
 
 #: Resolution the Markov chains are stepped at.
@@ -199,9 +217,9 @@ class AreaHistory:
     exits: list[datetime] = field(default_factory=list)
     departures: list[datetime] = field(default_factory=list)
     time_zone: str = "UTC"
-    people: dict[str, list[household.Segment]] = field(default_factory=dict)
-    residents: household.Household | None = None
-    pet: list[household.Segment] = field(default_factory=list)
+    people: dict[str, list[Segment]] = field(default_factory=dict)
+    residents: Residents | None = None
+    pet: list[Segment] = field(default_factory=list)
     activities: dict[str, list[tuple[datetime, datetime]]] = field(default_factory=dict)
     sensors: list[SensorHistory] = field(default_factory=list)
     slot_occupied_seconds: dict[tuple[int, int], float] = field(default_factory=dict)
@@ -688,8 +706,8 @@ def _dark_spans(history: AreaHistory) -> list[tuple[datetime, datetime]]:
     spans = []
     day = history.start.astimezone(tz).date() - timedelta(days=1)
     while day <= history.end.astimezone(tz).date():
-        _, sunset = household.sun_times(day, tz)
-        sunrise, _ = household.sun_times(day + timedelta(days=1), tz)
+        _, sunset = sun_times(day, tz)
+        sunrise, _ = sun_times(day + timedelta(days=1), tz)
         spans.append((sunset, sunrise))
         day += timedelta(days=1)
     return spans
@@ -798,7 +816,7 @@ def _in_bed_counter(history: AreaHistory) -> Callable[[datetime], int] | None:
         spans = sorted(
             (s.start, s.end)
             for s in timeline
-            if s.place == history.area.slug and s.label == household.IN_BED
+            if s.place == history.area.slug and s.label == IN_BED
         )
         if spans:
             lists.append((spans, [a for a, _ in spans]))
@@ -826,13 +844,12 @@ def _bed_spans(history: AreaHistory, side: int) -> list[tuple[datetime, datetime
         return []
     spans: list[tuple[datetime, datetime]] = []
     for slug, timeline in history.people.items():
-        if household.bed_side(history.residents, slug, history.area.slug) != side:
+        if bed_side(history.residents, slug, history.area.slug) != side:
             continue
         spans += [
             (s.start, s.end)
             for s in timeline
-            if s.place == history.area.slug
-            and (s.asleep or s.label == household.IN_BED)
+            if s.place == history.area.slug and (s.asleep or s.label == IN_BED)
         ]
     return _merge_spans(spans)
 
@@ -931,7 +948,7 @@ def _activities(
         side = "left" if index == 1 else "right"
         return {
             f"in_bed_{side}": _bed_spans(history, index),
-            "in_bed_awake": _labelled_spans(history, household.IN_BED),
+            "in_bed_awake": _labelled_spans(history, IN_BED),
         }
     if spec.model == MODEL_APPLIANCE:
         kinds = history.area.appliances
@@ -946,9 +963,9 @@ def _activities(
                 "laundry": _merge_spans(
                     span
                     for label in (
-                        household.LOADING,
-                        household.TO_DRYER,
-                        household.UNLOADING,
+                        LOADING,
+                        TO_DRYER,
+                        UNLOADING,
                     )
                     for span in _labelled_spans(history, label)
                 )
@@ -1008,9 +1025,7 @@ def _laundry_runs(
     with nobody in the room while it runs.
     """
     label, low, high = (
-        (household.LOADING, 55.0, 85.0)
-        if kind == APPLIANCE_WASHER
-        else (household.TO_DRYER, 70.0, 100.0)
+        (LOADING, 55.0, 85.0) if kind == APPLIANCE_WASHER else (TO_DRYER, 70.0, 100.0)
     )
     return [
         (
@@ -1320,7 +1335,7 @@ def _lock_runs(
     """
     tz = ZoneInfo(history.time_zone)
     unlocked: list[tuple[datetime, datetime]] = []
-    for a, b in household.awake_at_home(history.people):
+    for a, b in awake_at_home(history.people):
         day = a.astimezone(tz).date()
         while day <= b.astimezone(tz).date():
             midnight = datetime.combine(day, time(), tzinfo=tz)
@@ -1344,7 +1359,7 @@ def _cover_runs(history: AreaHistory) -> tuple[list[Run], list[str]]:
     """Blinds: their moves (the active runs) and whether open or closed between."""
     assert history.residents is not None
     bedroom = any(p.bedroom == history.area.slug for p in history.residents.people)
-    is_open, moves = household.blind_moves(
+    is_open, moves = blind_moves(
         history.people,
         history.area.slug,
         bedroom=bedroom,
@@ -1389,7 +1404,7 @@ def _button_runs(
         if (
             unlit
             and run.start > history.start
-            and household.is_dark(run.start, tz)
+            and is_dark(run.start, tz)
             and rng.random() < spec.pulse_probability
         ):
             presses.append((run.start, run.start + timedelta(seconds=1)))
@@ -1448,9 +1463,7 @@ def _wifi_samples(history: AreaHistory) -> list[tuple[datetime, float]]:
     places = history.area.wifi_covers or (history.area.slug,)
     return [
         (at, float(count))
-        for at, count in household.phone_counts(
-            history.residents, history.people, places
-        )
+        for at, count in phone_counts(history.residents, history.people, places)
     ]
 
 
@@ -1661,19 +1674,18 @@ def generate(
     window_end = end or dt_util.utcnow()
     window_start = start or window_end - timedelta(days=days)
 
-    people: dict[str, list[household.Segment]] | None = None
-    pet: list[household.Segment] = []
+    people: dict[str, list[Segment]] | None = None
+    pet: list[Segment] = []
     departures: list[datetime] = []
     if profile.household is not None:
-        lives = {
-            "start": window_start,
-            "end": window_end,
-            "time_zone": time_zone,
-            "seed": seed if household_seed is None else household_seed,
-        }
-        people = household.timelines(profile.household, **lives)
-        pet = household.pet_timeline(profile.household, **lives)
-        departures = household.front_door(people)
+        lives = profile.household.lives(
+            start=window_start,
+            end=window_end,
+            time_zone=time_zone,
+            seed=seed if household_seed is None else household_seed,
+        )
+        people, pet = lives.people, lives.pet
+        departures = front_door(people)
 
     histories: dict[str, AreaHistory] = {}
     for area in profile.areas:
@@ -1688,10 +1700,10 @@ def generate(
             time_zone=time_zone,
         )
         if people is not None:
-            history.presence = household.area_presence(people, area.slug)
+            history.presence = area_presence(people, area.slug)
             history.occupied = _merge_presence(history.presence)
-            history.entries = household.entries(people, area.slug)
-            history.exits = household.exits(people, area.slug)
+            history.entries = entries(people, area.slug)
+            history.exits = exits(people, area.slug)
             history.departures = departures
             history.people = people
             history.residents = profile.household

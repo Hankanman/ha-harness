@@ -19,7 +19,14 @@ from zoneinfo import ZoneInfo
 import pytest
 import yaml
 
-from harness import history, household, mock_config, simulate, storage
+from harness import (
+    history,
+    household,
+    mock_config,
+    simulate,
+    storage,
+    timeline as contract,
+)
 from harness.household import FAMILY, OUT, Segment
 from harness.plugins import aod
 from harness.plugins.aod import (
@@ -119,7 +126,7 @@ class TestTimelines:
 class TestFamilyLife:
     def test_the_house_empties_on_a_school_day(self) -> None:
         start, _, people = _window(7)
-        home = household.anyone_home(people)
+        home = contract.anyone_home(people)
         empty = []
         cursor = start
         for a, b in home:
@@ -215,7 +222,7 @@ class TestFamilyLife:
             FAMILY, start=start, end=end, time_zone=TZ_NAME, seed="trips"
         )
         assert spans, "four months without a weekend away"
-        home = household.anyone_home(people)
+        home = contract.anyone_home(people)
         for a, b in spans:
             assert not any(h_a < b and h_b > a for h_a, h_b in home), (a, b)
 
@@ -393,7 +400,7 @@ class TestSensors:
         lock = self._sensor(hallway, "lock")
         unlocked = [r for r in lock.runs if r.active]
         people = next(iter(generated.values())).people
-        awake_home = household.awake_at_home(people)
+        awake_home = contract.awake_at_home(people)
         for run in unlocked:
             if run.seconds <= 90:
                 continue  # someone going through the door
@@ -437,7 +444,7 @@ class TestSensors:
         days = (hallway.end - hallway.start).days
         assert len(presses) < 20 * days, "only when the light is off"
         for moment in presses:
-            assert household.is_dark(moment, TZ), moment
+            assert contract.is_dark(moment, TZ), moment
             assert any(run.start == moment for run in hallway.occupied)
 
     def test_a_pc_draws_power_while_someone_is_at_it(self, generated) -> None:
@@ -545,7 +552,7 @@ class TestProfiles:
 
     def test_family_entry_points_away_mode_at_vacation(self) -> None:
         family = aod.entry_options(get_profile("family"))
-        assert family[CONF_AWAY_MODE_ENTITY] == household.VACATION_SENSOR
+        assert family[CONF_AWAY_MODE_ENTITY] == contract.VACATION_SENSOR
         assert CONF_AWAY_MODE_ENTITY not in aod.entry_options(get_profile("house"))
 
     def test_everyone_with_a_bedroom_area_is_set_up_for_sleep(self) -> None:

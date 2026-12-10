@@ -12,6 +12,7 @@ from harness import history, household, score, simulate
 from harness.mock_config import DEVICE_MODELS
 from harness.plugins.aod import SECTIONS
 from harness.profiles import CHANNELS, PROFILES, area_entities
+from harness.timeline import bed_side
 
 START = datetime(2026, 3, 2, tzinfo=UTC)
 RELEASE = timedelta(seconds=CHANNELS["bed_pad"].release_seconds)
@@ -98,30 +99,30 @@ class TestProfiles:
 class TestSides:
     def test_sides_follow_the_order_the_household_lists_its_sleepers(self) -> None:
         family = household.FAMILY
-        assert household.bed_side(family, "alex", household.PARENTS_BEDROOM) == 1
-        assert household.bed_side(family, "sam", household.PARENTS_BEDROOM) == 2
+        assert bed_side(family, "alex", household.PARENTS_BEDROOM) == 1
+        assert bed_side(family, "sam", household.PARENTS_BEDROOM) == 2
         couple = household.COUPLE
-        assert household.bed_side(couple, "priya", household.PARENTS_BEDROOM) == 1
-        assert household.bed_side(couple, "tom", household.PARENTS_BEDROOM) == 2
+        assert bed_side(couple, "priya", household.PARENTS_BEDROOM) == 1
+        assert bed_side(couple, "tom", household.PARENTS_BEDROOM) == 2
 
     def test_nobody_else_takes_a_side(self) -> None:
         family = household.FAMILY
         # A child sleeps in their own room; and a child climbing in is not on a pad.
-        assert household.bed_side(family, "mia", "small_bedroom") is None
-        assert household.bed_side(family, "leo", household.PARENTS_BEDROOM) is None
-        assert household.bed_side(family, "alex", "small_bedroom") is None
+        assert bed_side(family, "mia", "small_bedroom") is None
+        assert bed_side(family, "leo", household.PARENTS_BEDROOM) is None
+        assert bed_side(family, "alex", "small_bedroom") is None
         infant_in_parents = tuple(
             replace(p, bedroom=household.PARENTS_BEDROOM) if p.slug == "mia" else p
             for p in family.people
         )
         moved = replace(family, people=infant_in_parents)
-        assert household.bed_side(moved, "mia", household.PARENTS_BEDROOM) is None
-        assert household.bed_side(moved, "sam", household.PARENTS_BEDROOM) == 2
+        assert bed_side(moved, "mia", household.PARENTS_BEDROOM) is None
+        assert bed_side(moved, "sam", household.PARENTS_BEDROOM) == 2
 
     def test_a_third_sleeper_gets_no_pad(self) -> None:
         extra = replace(household.COUPLE.people[0], slug="extra", name="Extra")
         crowded = replace(household.COUPLE, people=(*household.COUPLE.people, extra))
-        assert household.bed_side(crowded, "extra", household.PARENTS_BEDROOM) is None
+        assert bed_side(crowded, "extra", household.PARENTS_BEDROOM) is None
 
 
 class TestPadBehaviour:
