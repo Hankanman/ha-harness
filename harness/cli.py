@@ -605,6 +605,7 @@ def build_parser(available: dict[str, Plugin] | None = None) -> argparse.Argumen
     """
     if available is None:
         available = plugins.available(project())
+    plugins.register_profiles(available)
     parser = argparse.ArgumentParser(
         prog=PROG,
         description=(

@@ -62,6 +62,40 @@ in this order (later wins):
 2. the `harness.plugins` entry-point group of installed packages;
 3. `[tool.harness.plugins]` in the project's `pyproject.toml`.
 
+A reference is `module:attribute`, or `path/to/file.py:attribute` for a file
+that isn't an installed package, relative to the project.
+
+### Your own houses
+
+A plugin's `profiles()` adds houses to `new --profile` and `harness profiles`.
+Keep a description of a real home outside any public repository: it says when
+the house is empty.
+
+```toml
+[tool.harness.plugins]
+home = "~/harness/home.py:plugin"
+```
+
+```python
+from dataclasses import replace
+
+from harness.plugins import Plugin
+from harness.profiles import PROFILES, Profile
+
+
+class Home(Plugin):
+    name = "home"
+
+    def profiles(self) -> list[Profile]:
+        return [replace(PROFILES["couple"], name="home", description="Our house")]
+
+
+plugin = Home
+```
+
+A profile's name must not be one the harness already has. The `aod` plugin and
+the rest work with it as with any other.
+
 ### The bundled `aod` plugin
 
 [Area Occupancy Detection](https://github.com/Hankanman/Area-Occupancy-Detection),

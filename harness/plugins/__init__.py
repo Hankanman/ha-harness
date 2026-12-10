@@ -39,8 +39,11 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from importlib import import_module, metadata
+from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
+import sys
 import tomllib
+from types import ModuleType
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -143,6 +146,10 @@ class Plugin:
 
     def add_build_arguments(self, parser: argparse.ArgumentParser) -> None:
         """Add options to the commands that build an instance (``new``)."""
+
+    def profiles(self) -> list[Profile]:
+        """Houses the plugin offers to ``new --profile``."""
+        return []
 
     def configure(self, context: BuildContext) -> Configured:
         """Set the integration up for a new instance, before it first starts.
@@ -277,16 +284,41 @@ def project_config(project: Path) -> dict[str, Any]:
         return dict(tomllib.load(handle).get("tool", {}).get("harness", {}))
 
 
+def _load_file(path: Path) -> ModuleType:
+    """Import a plugin kept in a file, not an installed package.
+
+    Raises:
+        ImportError: If the file can't be imported.
+        OSError: If it can't be read.
+    """
+    name = f"harness_local_plugin_{path.stem}"
+    spec = spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"can't import {path}")
+    module = module_from_spec(spec)
+    # Dataclasses look their module up while it is being executed.
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
 def _load(reference: str) -> Plugin:
-    """Import a plugin from ``module:attribute``.
+    """Import a plugin from ``module:attribute`` or ``path/to/file.py:attribute``.
 
     Raises:
         PluginError: If it can't be imported or isn't a plugin.
     """
-    module_name, _, attribute = reference.partition(":")
+    module_name, _, attribute = reference.rpartition(":")
+    if not module_name:
+        module_name, attribute = reference, ""
     try:
-        found = getattr(import_module(module_name), attribute or "plugin")
-    except (ImportError, AttributeError) as err:
+        module = (
+            _load_file(Path(module_name))
+            if module_name.endswith(".py")
+            else import_module(module_name)
+        )
+        found = getattr(module, attribute or "plugin")
+    except (ImportError, AttributeError, OSError) as err:
         raise PluginError(f"can't load plugin {reference!r}: {err}") from err
     plugin = found() if isinstance(found, type) else found
     if not isinstance(plugin, Plugin):
@@ -303,8 +335,29 @@ def references(project: Path) -> dict[str, str]:
     found = dict(BUNDLED)
     for entry_point in metadata.entry_points(group=ENTRY_POINT_GROUP):
         found[entry_point.name] = entry_point.value
-    found.update(project_config(project).get("plugins", {}))
+    for name, reference in project_config(project).get("plugins", {}).items():
+        # A file is named relative to the project, wherever it is run from.
+        module, colon, attribute = reference.partition(":")
+        if module.endswith(".py"):
+            module = str(project / Path(module).expanduser())
+        found[name] = f"{module}{colon}{attribute}"
     return found
+
+
+def register_profiles(found: Mapping[str, Plugin]) -> None:
+    """Add every plugin's profiles to those ``--profile`` chooses from.
+
+    Raises:
+        PluginError: If one reuses another profile's name.
+    """
+    from ..profiles import PROFILES  # noqa: PLC0415 - profiles are heavy
+
+    for plugin in found.values():
+        for profile in plugin.profiles():
+            if PROFILES.setdefault(profile.name, profile) != profile:
+                raise PluginError(
+                    f"{plugin.name}: there is already a profile {profile.name!r}"
+                )
 
 
 def available(project: Path) -> dict[str, Plugin]:

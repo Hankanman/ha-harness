@@ -31,7 +31,7 @@ from typing import Any
 from . import history, mock_config, plugins, sources, storage
 from .client import ApiError, Client
 from .plugins import BuildContext, LocalIntegration, Plugin, PluginError
-from .profiles import Profile, get_profile
+from .profiles import PROFILES, Profile, get_profile
 from .sources import Source
 
 #: Marker file identifying a directory as a harness instance. ``destroy``
@@ -467,6 +467,8 @@ class Instance:
     @property
     def profile(self) -> Profile:
         """The profile the instance was built from."""
+        if self.meta["profile"] not in PROFILES:
+            plugins.register_profiles(plugins.available(Path.cwd()))
         return get_profile(self.meta["profile"])
 
     @property
