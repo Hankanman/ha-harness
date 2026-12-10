@@ -158,6 +158,18 @@ class Person:
     bed_screen_minutes: float = 0.0
     steps_out_cooking: bool = False
     does_laundry: bool = False
+    #: Their own daily plan, in place of the role's: called with the day,
+    #: this person's random stream and the household's seed. Nothing is added
+    #: to it (no family dinner, no school run).
+    plan: Callable[[DayContext, random.Random, int | str], DayPlan] | None = None
+    #: Where they spend time at home, in place of the role's: for each of
+    #: ``"morning"``, ``"day"``, ``"evening"`` and ``"late"``, a weight per
+    #: place (``all_day`` builds one that doesn't change).
+    weights: dict[str, dict[str, float]] | None = None
+    #: A pet only: whom it keeps company, first come first. It is wherever
+    #: the first of them at home is, asleep or not, and goes by ``weights``
+    #: when none of them is.
+    follows: tuple[str, ...] = ()
 
     @property
     def takes_bed_side(self) -> bool:
@@ -181,6 +193,8 @@ class Household:
             trip sensors like anyone, but have no phone on the household's
             trackers, no person entity and no sleep sensor, and the
             harness's own "who's home" counts only the residents.
+        shut_to_pets: Rooms kept shut. A pet following someone in waits
+            where it was.
         pets: The animals that live there. It is never occupancy, but it
             trips sensors: a PIR as it wanders in, an mmWave now and then.
         places: The plans' generic places (``KITCHEN``, ``BATHROOM``,
@@ -202,6 +216,7 @@ class Household:
     pets: tuple[Person, ...] = ()
     places: dict[str, str] = field(default_factory=dict)
     doors: tuple[tuple[str, str], ...] = ()
+    shut_to_pets: tuple[str, ...] = ()
 
     def route(self, start: str, end: str) -> list[str]:
         """The rooms passed through walking from ``start`` to ``end``.
@@ -634,7 +649,7 @@ def day_context(seed: int | str, day: date) -> DayContext:
 
 
 @dataclass(slots=True)
-class _Out:
+class Out:
     """Time away from home, in local hours of the day."""
 
     start: float
@@ -643,7 +658,7 @@ class _Out:
 
 
 @dataclass(slots=True)
-class _Anchor:
+class Anchor:
     """A fixed stay at home: dinner, working from home, a bath."""
 
     start: float
@@ -653,13 +668,13 @@ class _Anchor:
 
 
 @dataclass(slots=True)
-class _Plan:
+class DayPlan:
     """One person's day before it is filled in."""
 
     wake: float
     bed: float
-    outs: list[_Out] = field(default_factory=list)
-    anchors: list[_Anchor] = field(default_factory=list)
+    outs: list[Out] = field(default_factory=list)
+    anchors: list[Anchor] = field(default_factory=list)
 
 
 def _g(rng: random.Random, minutes: float) -> float:
@@ -667,113 +682,115 @@ def _g(rng: random.Random, minutes: float) -> float:
     return rng.gauss(0, minutes / 60.0)
 
 
-def _family_outs(ctx: DayContext, *, student: bool = False) -> list[_Out]:
+def _family_outs(ctx: DayContext, *, student: bool = False) -> list[Out]:
     """Outings the whole family goes on, for someone who goes on them."""
-    outs: list[_Out] = []
+    outs: list[Out] = []
     if ctx.trip == "leave":
-        outs.append(_Out(17.5, DAY_END, "weekend away"))
+        outs.append(Out(17.5, DAY_END, "weekend away"))
     elif ctx.trip == "away":
-        outs.append(_Out(DAY_START, DAY_END, "weekend away"))
+        outs.append(Out(DAY_START, DAY_END, "weekend away"))
     elif ctx.trip == "return":
-        outs.append(_Out(DAY_START, 17.0, "weekend away"))
+        outs.append(Out(DAY_START, 17.0, "weekend away"))
     if ctx.outing is not None and (not student or ctx.student_joins_outing):
         label = "family day out" if ctx.weekday == 6 else "visiting family"
-        outs.append(_Out(*ctx.outing, label))
+        outs.append(Out(*ctx.outing, label))
     return outs
 
 
-def _office_parent(ctx: DayContext, rng: random.Random) -> _Plan:
+def _office_parent(ctx: DayContext, rng: random.Random) -> DayPlan:
     if ctx.weekend:
-        plan = _Plan(wake=7.75 + _g(rng, 20), bed=23.25 + _g(rng, 20))
+        plan = DayPlan(wake=7.75 + _g(rng, 20), bed=23.25 + _g(rng, 20))
         if ctx.football:
-            plan.outs.append(_Out(8.75, 11.6 + _g(rng, 5), "football"))
+            plan.outs.append(Out(8.75, 11.6 + _g(rng, 5), "football"))
         if ctx.swimming:
-            plan.outs.append(_Out(9.25, 10.9 + _g(rng, 5), "swimming"))
+            plan.outs.append(Out(9.25, 10.9 + _g(rng, 5), "swimming"))
         if ctx.date_night:
-            plan.outs.append(_Out(19.25, 23.0 + _g(rng, 15), "date night"))
+            plan.outs.append(Out(19.25, 23.0 + _g(rng, 15), "date night"))
     else:
-        plan = _Plan(wake=6.5 + _g(rng, 8), bed=23.0 + _g(rng, 15))
+        plan = DayPlan(wake=6.5 + _g(rng, 8), bed=23.0 + _g(rng, 15))
         # Office three days a week; at home with a poorly child instead.
         if ctx.weekday in (0, 1, 3) and not ctx.secondary_sick:
-            plan.outs.append(_Out(7.5 + _g(rng, 8), 18.2 + _g(rng, 18), "work"))
+            plan.outs.append(Out(7.5 + _g(rng, 8), 18.2 + _g(rng, 18), "work"))
         else:
             # Working from home: the study, with lunch in the kitchen.
             plan.anchors += [
-                _Anchor(8.75, 12.5 + _g(rng, 10), STUDY, "work"),
-                _Anchor(12.5, 13.0 + _g(rng, 5), KITCHEN, "lunch"),
-                _Anchor(13.0, 17.5 + _g(rng, 15), STUDY, "work"),
+                Anchor(8.75, 12.5 + _g(rng, 10), STUDY, "work"),
+                Anchor(12.5, 13.0 + _g(rng, 5), KITCHEN, "lunch"),
+                Anchor(13.0, 17.5 + _g(rng, 15), STUDY, "work"),
             ]
         if ctx.weekday == 1 and rng.random() < 0.6:
-            plan.outs.append(_Out(19.5, 21.0 + _g(rng, 10), "gym"))
+            plan.outs.append(Out(19.5, 21.0 + _g(rng, 10), "gym"))
     plan.outs += _family_outs(ctx)
     return plan
 
 
-def _school_run_parent(ctx: DayContext, rng: random.Random) -> _Plan:
+def _school_run_parent(ctx: DayContext, rng: random.Random) -> DayPlan:
     if ctx.weekend:
-        plan = _Plan(wake=7.5 + _g(rng, 20), bed=23.0 + _g(rng, 20))
+        plan = DayPlan(wake=7.5 + _g(rng, 20), bed=23.0 + _g(rng, 20))
         if ctx.weekday == 5 and ctx.trip is None and rng.random() < 0.8:
-            plan.outs.append(_Out(12.5, 14.0 + _g(rng, 10), "food shop"))
+            plan.outs.append(Out(12.5, 14.0 + _g(rng, 10), "food shop"))
         if ctx.date_night:
-            plan.outs.append(_Out(19.25, 23.0, "date night"))
+            plan.outs.append(Out(19.25, 23.0, "date night"))
     else:
-        plan = _Plan(wake=6.75 + _g(rng, 8), bed=22.75 + _g(rng, 15))
+        plan = DayPlan(wake=6.75 + _g(rng, 8), bed=22.75 + _g(rng, 15))
         works = ctx.weekday in (0, 1, 3)
         if ctx.school and not ctx.infant_sick:
             if works:
                 # School run, work, and the pick-up on the way home.
-                plan.outs.append(_Out(ctx.school_leave, ctx.infant_home, "work"))
+                plan.outs.append(Out(ctx.school_leave, ctx.infant_home, "work"))
             else:
-                plan.outs.append(
-                    _Out(ctx.school_leave, 9.05 + _g(rng, 5), "school run")
-                )
+                plan.outs.append(Out(ctx.school_leave, 9.05 + _g(rng, 5), "school run"))
                 if ctx.weekday == 4 and rng.random() < 0.6:
-                    plan.outs.append(_Out(10.0, 11.5 + _g(rng, 10), "errands"))
-                plan.outs.append(_Out(ctx.collect_leave, ctx.infant_home, "pick-up"))
+                    plan.outs.append(Out(10.0, 11.5 + _g(rng, 10), "errands"))
+                plan.outs.append(Out(ctx.collect_leave, ctx.infant_home, "pick-up"))
         elif not ctx.school and works:
             # Holidays: the infant goes to the grandparents on work days.
-            plan.outs.append(_Out(8.4, 15.6, "work"))
+            plan.outs.append(Out(8.4, 15.6, "work"))
         elif ctx.holiday_outing is not None:
-            plan.outs.append(_Out(*ctx.holiday_outing, "day out with the kids"))
+            plan.outs.append(Out(*ctx.holiday_outing, "day out with the kids"))
         if ctx.weekday == 3 and rng.random() < 0.5:
-            plan.outs.append(_Out(19.5, 21.75 + _g(rng, 10), "evening out"))
+            plan.outs.append(Out(19.5, 21.75 + _g(rng, 10), "evening out"))
     plan.outs += _family_outs(ctx)
     return plan
 
 
-def _infant(ctx: DayContext, rng: random.Random) -> _Plan:
+def _infant(ctx: DayContext, rng: random.Random) -> DayPlan:
     late = ctx.weekday in (4, 5)
-    plan = _Plan(
+    plan = DayPlan(
         wake=(7.25 if ctx.weekend else 7.0) + _g(rng, 10),
         bed=(19.5 if late else 19.0) + _g(rng, 5),
     )
     if ctx.school and not ctx.infant_sick:
-        plan.outs.append(_Out(ctx.school_leave, ctx.infant_home, "school"))
+        plan.outs.append(Out(ctx.school_leave, ctx.infant_home, "school"))
     elif not ctx.school and not ctx.weekend and ctx.weekday in (0, 1, 3):
-        plan.outs.append(_Out(8.4, 15.6, "grandparents"))
+        plan.outs.append(Out(8.4, 15.6, "grandparents"))
     elif ctx.holiday_outing is not None:
-        plan.outs.append(_Out(*ctx.holiday_outing, "day out"))
+        plan.outs.append(Out(*ctx.holiday_outing, "day out"))
     if ctx.swimming:
-        plan.outs.append(_Out(9.25, 10.9, "swimming"))
+        plan.outs.append(Out(9.25, 10.9, "swimming"))
     if ctx.infant_bath:
-        plan.anchors.append(_Anchor(plan.bed - 0.55, plan.bed - 0.25, BATHROOM, "bath"))
-    plan.anchors.append(_Anchor(plan.bed - 0.25, plan.bed, OWN_ROOM, "story"))
+        plan.anchors.append(Anchor(plan.bed - 0.55, plan.bed - 0.25, BATHROOM, "bath"))
+    plan.anchors.append(Anchor(plan.bed - 0.25, plan.bed, OWN_ROOM, "story"))
     plan.outs += _family_outs(ctx)
     return plan
 
 
-def _secondary(ctx: DayContext, rng: random.Random) -> _Plan:
+def _secondary(ctx: DayContext, rng: random.Random) -> DayPlan:
     late = ctx.weekday in (4, 5)
     if ctx.weekend or not ctx.school:
-        plan = _Plan(wake=8.5 + _g(rng, 30), bed=(21.5 if late else 21.0) + _g(rng, 10))
+        plan = DayPlan(
+            wake=8.5 + _g(rng, 30), bed=(21.5 if late else 21.0) + _g(rng, 10)
+        )
     else:
-        plan = _Plan(wake=7.0 + _g(rng, 5), bed=(21.5 if late else 21.0) + _g(rng, 10))
+        plan = DayPlan(
+            wake=7.0 + _g(rng, 5), bed=(21.5 if late else 21.0) + _g(rng, 10)
+        )
     if ctx.school and not ctx.secondary_sick:
-        plan.outs.append(_Out(ctx.secondary_leave, ctx.secondary_home, "school"))
+        plan.outs.append(Out(ctx.secondary_leave, ctx.secondary_home, "school"))
     if ctx.football:
-        plan.outs.append(_Out(8.75, 11.6, "football"))
+        plan.outs.append(Out(8.75, 11.6, "football"))
     if ctx.holiday_outing is not None and ctx.secondary_on_holiday_outing:
-        plan.outs.append(_Out(*ctx.holiday_outing, "day out"))
+        plan.outs.append(Out(*ctx.holiday_outing, "day out"))
     elif ctx.secondary_social == "away" or (
         not ctx.school
         and not ctx.weekend
@@ -783,7 +800,7 @@ def _secondary(ctx: DayContext, rng: random.Random) -> _Plan:
     ):
         # Saturdays are decided with the household (a friend might come
         # here instead); holiday weekdays are the child's own.
-        plan.outs.append(_Out(14.0, 17.5 + _g(rng, 20), "at a friend's"))
+        plan.outs.append(Out(14.0, 17.5 + _g(rng, 20), "at a friend's"))
     plan.outs += _family_outs(ctx)
     return plan
 
@@ -792,20 +809,20 @@ def _secondary(ctx: DayContext, rng: random.Random) -> _Plan:
 _LECTURES = {0: (10.0, 15.0), 1: (12.0, 17.0), 3: (9.0, 13.0)}
 
 
-def _student(ctx: DayContext, rng: random.Random) -> _Plan:
-    plan = _Plan(wake=10.25 + _g(rng, 35), bed=24.75 + _g(rng, 25))
+def _student(ctx: DayContext, rng: random.Random) -> DayPlan:
+    plan = DayPlan(wake=10.25 + _g(rng, 35), bed=24.75 + _g(rng, 25))
     if ctx.student_back_from_stay:
-        plan.outs.append(_Out(DAY_START, 11.5 + _g(rng, 60), "back from a friend's"))
+        plan.outs.append(Out(DAY_START, 11.5 + _g(rng, 60), "back from a friend's"))
         plan.wake = 11.0
     if ctx.uni and ctx.weekday in _LECTURES:
         first, last = _LECTURES[ctx.weekday]
         leave = first - 0.9 + _g(rng, 8)
         back = last + 0.8 + _g(rng, 15) + (2.0 if rng.random() < 0.3 else 0.0)
-        plan.outs.append(_Out(leave, back, "uni"))
+        plan.outs.append(Out(leave, back, "uni"))
     elif ctx.uni and ctx.weekday == 2 and rng.random() < 0.4:
-        plan.outs.append(_Out(11.0, 16.0 + _g(rng, 30), "library"))
+        plan.outs.append(Out(11.0, 16.0 + _g(rng, 30), "library"))
     if ctx.student_shift is not None:
-        plan.outs.append(_Out(*ctx.student_shift, "work"))
+        plan.outs.append(Out(*ctx.student_shift, "work"))
     if ctx.student_night_out and not ctx.date_night:
         start = (
             ctx.student_shift[1]
@@ -813,12 +830,12 @@ def _student(ctx: DayContext, rng: random.Random) -> _Plan:
             else 20.0 + _g(rng, 20)
         )
         end = DAY_END if ctx.student_stays_over else 25.75 + _g(rng, 40)
-        plan.outs.append(_Out(start, end, "night out"))
+        plan.outs.append(Out(start, end, "night out"))
     if ctx.student_on_trip or (ctx.outing is not None and ctx.student_joins_outing):
         plan.outs += _family_outs(ctx, student=True)
     # A late snack.
     if rng.random() < 0.5:
-        plan.anchors.append(_Anchor(23.4, 23.65, KITCHEN, "snack"))
+        plan.anchors.append(Anchor(23.4, 23.65, KITCHEN, "snack"))
     return plan
 
 
@@ -867,60 +884,60 @@ def _walks(seed: int | str, day: date, weekend: bool) -> list[tuple[float, float
     ]
 
 
-def _shift_worker(ctx: DayContext, rng: random.Random, seed: int | str) -> _Plan:
+def _shift_worker(ctx: DayContext, rng: random.Random, seed: int | str) -> DayPlan:
     day_shift, night_tonight = _rota(seed, ctx.day)
     _, night_before = _rota(seed, ctx.day - timedelta(days=1))
     # Never straight from a night onto a day shift (a run ending on Sunday,
     # the next week's rota starting Monday).
     day_shift = day_shift and not night_before
     if day_shift:
-        plan = _Plan(wake=5.85 + _g(rng, 5), bed=22.25 + _g(rng, 15))
+        plan = DayPlan(wake=5.85 + _g(rng, 5), bed=22.25 + _g(rng, 15))
         plan.outs.append(
-            _Out(_DAY_SHIFT[0] + _g(rng, 4), _DAY_SHIFT[1] + _g(rng, 10), "day shift")
+            Out(_DAY_SHIFT[0] + _g(rng, 4), _DAY_SHIFT[1] + _g(rng, 10), "day shift")
         )
     else:
-        plan = _Plan(wake=8.25 + _g(rng, 25), bed=23.25 + _g(rng, 20))
+        plan = DayPlan(wake=8.25 + _g(rng, 25), bed=23.25 + _g(rng, 20))
     if night_before:
         # Home after the night, asleep through most of the day.
         home = _NIGHT_HOME + _g(rng, 8)
-        plan.outs.append(_Out(DAY_START, home, "night shift"))
+        plan.outs.append(Out(DAY_START, home, "night shift"))
         until = (14.75 if night_tonight else 13.0) + _g(rng, 20)
-        plan.anchors.append(_Anchor(home + 0.45, until, OWN_ROOM, DAY_SLEEP))
+        plan.anchors.append(Anchor(home + 0.45, until, OWN_ROOM, DAY_SLEEP))
     elif night_tonight:
         # The first night of a run: a nap in the afternoon beforehand.
         plan.anchors.append(
-            _Anchor(14.0 + _g(rng, 15), 16.5 + _g(rng, 10), OWN_ROOM, DAY_SLEEP)
+            Anchor(14.0 + _g(rng, 15), 16.5 + _g(rng, 10), OWN_ROOM, DAY_SLEEP)
         )
     if night_tonight:
-        plan.outs.append(_Out(_NIGHT_LEAVE + _g(rng, 4), DAY_END, "night shift"))
+        plan.outs.append(Out(_NIGHT_LEAVE + _g(rng, 4), DAY_END, "night shift"))
     elif (
         not day_shift
         and not night_before
         and ctx.weekday in (2, 5)
         and rng.random() < 0.6
     ):
-        plan.outs.append(_Out(10.5, 12.5 + _g(rng, 15), "gym and errands"))
+        plan.outs.append(Out(10.5, 12.5 + _g(rng, 15), "gym and errands"))
     if not day_shift and not night_tonight and not night_before:
         plan.outs += _family_outs(ctx)
     return plan
 
 
-def _home_worker(ctx: DayContext, rng: random.Random, seed: int | str) -> _Plan:
-    walks = [_Out(a, b, "dog walk") for a, b in _walks(seed, ctx.day, ctx.weekend)]
+def _home_worker(ctx: DayContext, rng: random.Random, seed: int | str) -> DayPlan:
+    walks = [Out(a, b, "dog walk") for a, b in _walks(seed, ctx.day, ctx.weekend)]
     if ctx.weekend:
-        plan = _Plan(wake=8.1 + _g(rng, 15), bed=23.5 + _g(rng, 20))
+        plan = DayPlan(wake=8.1 + _g(rng, 15), bed=23.5 + _g(rng, 20))
         if ctx.weekday == 5 and ctx.trip is None and rng.random() < 0.7:
-            plan.outs.append(_Out(11.0, 12.5 + _g(rng, 15), "food shop"))
+            plan.outs.append(Out(11.0, 12.5 + _g(rng, 15), "food shop"))
     else:
-        plan = _Plan(wake=6.9 + _g(rng, 6), bed=23.25 + _g(rng, 15))
+        plan = DayPlan(wake=6.9 + _g(rng, 6), bed=23.25 + _g(rng, 15))
         # Works from home every day: the office, lunch downstairs.
         plan.anchors += [
-            _Anchor(8.6, 12.5 + _g(rng, 10), STUDY, "work"),
-            _Anchor(12.5, 13.0 + _g(rng, 5), KITCHEN, "lunch"),
-            _Anchor(13.0, 17.5 + _g(rng, 15), STUDY, "work"),
+            Anchor(8.6, 12.5 + _g(rng, 10), STUDY, "work"),
+            Anchor(12.5, 13.0 + _g(rng, 5), KITCHEN, "lunch"),
+            Anchor(13.0, 17.5 + _g(rng, 15), STUDY, "work"),
         ]
         if ctx.weekday in (1, 3) and rng.random() < 0.6:
-            plan.outs.append(_Out(19.5, 21.0 + _g(rng, 10), "five-a-side"))
+            plan.outs.append(Out(19.5, 21.0 + _g(rng, 10), "five-a-side"))
     plan.outs += walks
     plan.outs += _family_outs(ctx)
     return plan
@@ -929,7 +946,7 @@ def _home_worker(ctx: DayContext, rng: random.Random, seed: int | str) -> _Plan:
 #: An anchor spent asleep: the shift worker's day sleep after a night.
 DAY_SLEEP = "day sleep"
 
-_PLANS: dict[str, Callable[..., _Plan]] = {
+_PLANS: dict[str, Callable[..., DayPlan]] = {
     OFFICE_PARENT: _office_parent,
     SCHOOL_RUN_PARENT: _school_run_parent,
     INFANT: _infant,
@@ -1017,7 +1034,8 @@ _OWN_ROOM_DWELL: dict[str, float] = {
 }
 
 
-def _all_day(weights: dict[str, float]) -> dict[str, dict[str, float]]:
+def all_day(weights: dict[str, float]) -> dict[str, dict[str, float]]:
+    """The same place weights at every time of day (``Person.weights``)."""
     return dict.fromkeys(("morning", "day", "evening", "late"), weights)
 
 
@@ -1026,7 +1044,7 @@ def _all_day(weights: dict[str, float]) -> dict[str, dict[str, float]]:
 # room ("own room" is the host's).
 _WEIGHTS.update(
     {
-        CLEANER: _all_day(
+        CLEANER: all_day(
             {
                 LIVING_ROOM: 2,
                 KITCHEN: 2,
@@ -1038,11 +1056,11 @@ _WEIGHTS.update(
                 STUDY: 1,
             }
         ),
-        GUEST: _all_day({LIVING_ROOM: 6, KITCHEN: 3, BATHROOM: 0.5, ELSEWHERE: 0.5}),
-        SECONDARY_FRIEND: _all_day(
+        GUEST: all_day({LIVING_ROOM: 6, KITCHEN: 3, BATHROOM: 0.5, ELSEWHERE: 0.5}),
+        SECONDARY_FRIEND: all_day(
             {OWN_ROOM: 5, LIVING_ROOM: 3, KITCHEN: 1.5, BATHROOM: 0.3}
         ),
-        INFANT_FRIEND: _all_day({OWN_ROOM: 4, LIVING_ROOM: 4, KITCHEN: 1}),
+        INFANT_FRIEND: all_day({OWN_ROOM: 4, LIVING_ROOM: 4, KITCHEN: 1}),
         # The cat: asleep on a bed or the sofa, the kitchen for food, out
         # in the garden.
         PET: {
@@ -1081,11 +1099,14 @@ def _period(hour: float) -> str:
 
 
 def _weights_for(person: Person) -> dict[str, dict[str, float]]:
+    if person.weights is not None:
+        return person.weights
     if person.role in (OFFICE_PARENT, SCHOOL_RUN_PARENT):
         return _WEIGHTS["parent"]
     if person.role in (SHIFT_WORKER, HOME_WORKER):
         return _WEIGHTS["couple"]
-    return _WEIGHTS[person.role]
+    # A role of the household's own spends its time as a couple does.
+    return _WEIGHTS.get(person.role, _WEIGHTS["couple"])
 
 
 def _resolve(person: Person, place: str) -> str:
@@ -1102,7 +1123,7 @@ def _dwell(person: Person, place: str) -> float:
     if person.role == DOG:
         return 45.0
     if place in (OWN_ROOM, person.bedroom):
-        return _OWN_ROOM_DWELL[person.role]
+        return _OWN_ROOM_DWELL.get(person.role, 30.0)
     return _DWELL.get(place, 15.0)
 
 
@@ -1139,7 +1160,7 @@ def _hops(
 
 
 def _subtract(
-    start: float, end: float, outs: Sequence[_Out]
+    start: float, end: float, outs: Sequence[Out]
 ) -> list[tuple[float, float]]:
     """The parts of ``[start, end)`` not covered by any out."""
     pieces: list[tuple[float, float]] = []
@@ -1155,9 +1176,9 @@ def _subtract(
     return [(a, b) for a, b in pieces if b - a > 1e-9]
 
 
-def _merge_outs(outs: Iterable[_Out]) -> list[_Out]:
+def _merge_outs(outs: Iterable[Out]) -> list[Out]:
     """Sort outs, clip them to the day and merge any that overlap."""
-    merged: list[_Out] = []
+    merged: list[Out] = []
     for out in sorted(outs, key=lambda o: o.start):
         start, end = max(out.start, DAY_START), min(out.end, DAY_END)
         if end - start <= 1e-9:
@@ -1169,9 +1190,9 @@ def _merge_outs(outs: Iterable[_Out]) -> list[_Out]:
                 label = (
                     last.label if last.end - last.start >= end - start else out.label
                 )
-                merged[-1] = _Out(last.start, end, label)
+                merged[-1] = Out(last.start, end, label)
             continue
-        merged.append(_Out(start, end, out.label))
+        merged.append(Out(start, end, out.label))
     return merged
 
 
@@ -1179,10 +1200,13 @@ def _person_day(
     person: Person, ctx: DayContext, rng: random.Random, seed: int | str = 0
 ) -> list[tuple[float, float, str, bool, str]]:
     """One person's day as ``(start, end, place, asleep, label)`` in hours."""
-    if person.role in _SEEDED_PLANS:
+    if person.plan is not None:
+        plan = person.plan(ctx, rng, seed)
+    elif person.role in _SEEDED_PLANS:
         plan = _PLANS[person.role](ctx, rng, seed)
     else:
         plan = _PLANS[person.role](ctx, rng)
+    shared = [] if person.plan is not None else _shared_anchors(person, ctx)
     outs = _merge_outs(plan.outs)
     starts_out = bool(outs) and outs[0].start <= DAY_START + 1e-9
     ends_out = bool(outs) and outs[-1].end >= DAY_END - 1e-9
@@ -1213,11 +1237,14 @@ def _person_day(
             start,
             end,
             rng,
-            woke=index == 0 and not starts_out and abs(start - wake) < 1e-9,
+            woke=person.plan is None
+            and index == 0
+            and not starts_out
+            and abs(start - wake) < 1e-9,
             arrived=any(abs(out.end - start) < 1e-9 for out in outs),
             leaving=any(abs(out.start - end) < 1e-9 for out in outs),
-            to_bed=not ends_out and abs(end - bed) < 1e-9,
-            anchors=[*plan.anchors, *_shared_anchors(person, ctx)],
+            to_bed=person.plan is None and not ends_out and abs(end - bed) < 1e-9,
+            anchors=[*plan.anchors, *shared],
         )
     if not ends_out:
         timeline += _sleep_block(person, bed, DAY_END, rng, early=False)
@@ -1225,7 +1252,7 @@ def _person_day(
     return timeline
 
 
-def _shared_anchors(person: Person, ctx: DayContext) -> list[_Anchor]:
+def _shared_anchors(person: Person, ctx: DayContext) -> list[Anchor]:
     """Anchors everyone at home keeps: dinner, and the cook before it.
 
     The school-run parent cooks on weekdays, the other at weekends; if
@@ -1235,11 +1262,11 @@ def _shared_anchors(person: Person, ctx: DayContext) -> list[_Anchor]:
     if person.role in (SHIFT_WORKER, HOME_WORKER):
         # No children's bedtime to fit around: later, and Tom cooks.
         dinner = ctx.dinner + 1.25
-        anchors = [_Anchor(dinner, dinner + 0.6, KITCHEN, "dinner")]
+        anchors = [Anchor(dinner, dinner + 0.6, KITCHEN, "dinner")]
         if person.role == HOME_WORKER:
-            anchors.append(_Anchor(dinner - 0.67, dinner, KITCHEN, "cooking"))
+            anchors.append(Anchor(dinner - 0.67, dinner, KITCHEN, "cooking"))
         return anchors
-    anchors = [_Anchor(ctx.dinner, ctx.dinner + 0.6, KITCHEN, "dinner")]
+    anchors = [Anchor(ctx.dinner, ctx.dinner + 0.6, KITCHEN, "dinner")]
     cook = SCHOOL_RUN_PARENT if not ctx.weekend else OFFICE_PARENT
     if person.role == cook:
         anchors += _cooking_anchors(person, ctx)
@@ -1248,7 +1275,7 @@ def _shared_anchors(person: Person, ctx: DayContext) -> list[_Anchor]:
     return anchors
 
 
-def _laundry_anchors(person: Person, ctx: DayContext) -> list[_Anchor]:
+def _laundry_anchors(person: Person, ctx: DayContext) -> list[Anchor]:
     """The three visits to the utility room on a washing day, or none.
 
     The school-run parent washes on Monday, Wednesday and Friday and the
@@ -1275,9 +1302,9 @@ def _laundry_anchors(person: Person, ctx: DayContext) -> list[_Anchor]:
     move = load + visit + 1.6
     unload = move + visit + 1.75
     return [
-        _Anchor(load, load + visit, UTILITY, LOADING),
-        _Anchor(move, move + visit, UTILITY, TO_DRYER),
-        _Anchor(unload, unload + visit, UTILITY, UNLOADING),
+        Anchor(load, load + visit, UTILITY, LOADING),
+        Anchor(move, move + visit, UTILITY, TO_DRYER),
+        Anchor(unload, unload + visit, UTILITY, UNLOADING),
     ]
 
 
@@ -1285,7 +1312,7 @@ def _laundry_anchors(person: Person, ctx: DayContext) -> list[_Anchor]:
 STEPPED_AWAY = "stepped away from the hob"
 
 
-def _cooking_anchors(person: Person, ctx: DayContext) -> list[_Anchor]:
+def _cooking_anchors(person: Person, ctx: DayContext) -> list[Anchor]:
     """The forty minutes of cooking before dinner, with any steps out.
 
     A cook who ``steps_out_cooking`` goes to the living room once or twice
@@ -1295,19 +1322,19 @@ def _cooking_anchors(person: Person, ctx: DayContext) -> list[_Anchor]:
     """
     start, end = ctx.dinner - 0.67, ctx.dinner
     if not person.steps_out_cooking:
-        return [_Anchor(start, end, KITCHEN, "cooking")]
+        return [Anchor(start, end, KITCHEN, "cooking")]
     rng = random.Random(f"cooking:{ctx.day.isoformat()}:{person.slug}")
     steps = [rng.uniform(5.0, 9.0) / 60.0 for _ in range(rng.choice((1, 2)))]
     weights = [rng.uniform(0.9, 1.1) for _ in range(len(steps) + 1)]
     chunks = [(end - start - sum(steps)) * w / sum(weights) for w in weights]
-    anchors: list[_Anchor] = []
+    anchors: list[Anchor] = []
     moment = start
     for index, chunk in enumerate(chunks):
-        anchors.append(_Anchor(moment, moment + chunk, KITCHEN, "cooking"))
+        anchors.append(Anchor(moment, moment + chunk, KITCHEN, "cooking"))
         moment += chunk
         if index < len(steps):
             anchors.append(
-                _Anchor(moment, moment + steps[index], LIVING_ROOM, STEPPED_AWAY)
+                Anchor(moment, moment + steps[index], LIVING_ROOM, STEPPED_AWAY)
             )
             moment += steps[index]
     return anchors
@@ -1350,7 +1377,7 @@ def _home_stretch(
     arrived: bool,
     leaving: bool,
     to_bed: bool,
-    anchors: Sequence[_Anchor],
+    anchors: Sequence[Anchor],
 ) -> list[tuple[float, float, str, bool, str]]:
     """Fill one stretch at home, awake, between two fixed points."""
     fixed: list[tuple[float, float, str, str]] = []
@@ -1478,6 +1505,45 @@ def _overlay(timeline: list[Segment], patch: Segment) -> list[Segment]:
     result.append(patch)
     result.sort(key=lambda s: s.start)
     return result
+
+
+def _following(
+    alone: list[Segment],
+    leaders: Sequence[list[Segment]],
+    shut: tuple[str, ...],
+) -> list[Segment]:
+    """A pet's day beside people: with the first one at home, else ``alone``."""
+    moments = sorted(
+        {
+            m
+            for timeline in (alone, *leaders)
+            for s in timeline
+            for m in (s.start, s.end)
+        }
+    )
+    result: list[Segment] = []
+    for start, end in pairwise(moments):
+        own = next((s for s in alone if s.start <= start < s.end), None)
+        if own is None:
+            continue
+        leader = next(
+            (
+                s
+                for timeline in leaders
+                for s in timeline
+                if s.start <= start < s.end and s.home
+            ),
+            None,
+        )
+        place, asleep = own.place, own.asleep
+        if leader is not None:
+            asleep = leader.asleep
+            if leader.place not in shut:
+                place = leader.place
+            elif result:
+                place = result[-1].place
+        result.append(Segment(start, end, place, asleep))
+    return _merged(result)
 
 
 def _visitor_day(
@@ -1613,10 +1679,25 @@ def family_day(
     _escort(days, household, ctx)
     for visitor in household.visitors:
         rng = random.Random(f"{seed}:{visitor.slug}:{day.isoformat()}")
-        days[visitor.slug] = segments(_visitor_day(visitor, ctx, rng))
+        days[visitor.slug] = segments(
+            _person_day(visitor, ctx, rng, seed)
+            if visitor.plan is not None
+            else _visitor_day(visitor, ctx, rng)
+        )
     for pet in household.pets:
         rng = random.Random(f"{seed}:{pet.slug}:{day.isoformat()}")
-        days[pet.slug] = segments(_pet_day(pet, ctx, rng, seed))
+        if pet.follows:
+            alone = segments(
+                [
+                    (a, b, place, b - a > 20.0 / 60.0, "")
+                    for a, b, place, _ in _hops(pet, DAY_START, DAY_END, None, rng)
+                ]
+            )
+            days[pet.slug] = _following(
+                alone, [days[slug] for slug in pet.follows], household.shut_to_pets
+            )
+        else:
+            days[pet.slug] = segments(_pet_day(pet, ctx, rng, seed))
     if household.places:
         days = {
             slug: [

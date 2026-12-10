@@ -65,6 +65,9 @@ in this order (later wins):
 A reference is `module:attribute`, or `path/to/file.py:attribute` for a file
 that isn't an installed package, relative to the project.
 
+Running `harness` in a project runs its plugins, as running its tests would,
+so only run it in a project you trust.
+
 ### Your own houses
 
 A plugin's `profiles()` adds houses to `new --profile` and `harness profiles`.
@@ -92,6 +95,12 @@ class Home(Plugin):
 
 plugin = Home
 ```
+
+A house can also have its own people. `Person.plan` gives someone their own
+day in place of a role's (the plan is the whole day: no routine is added to
+it), `Person.weights` says where they spend their time, and a pet with
+`follows` keeps company with whoever is at home, staying out of the
+household's `shut_to_pets` rooms.
 
 A profile's name must not be one the harness already has. The `aod` plugin and
 the rest work with it as with any other.

@@ -29,7 +29,9 @@ def test_every_pet_is_in_the_house_and_none_is_a_person() -> None:
 
     assert set(lives.people) == {p.slug for p in (*COUPLE.people, *COUPLE.visitors)}
     # Each dog lives as it would alone, merged in order of arrival.
-    assert sorted(lives.pet, key=repr) == sorted((s for stays in alone for s in stays), key=repr)
+    assert sorted(lives.pet, key=repr) == sorted(
+        (s for stays in alone for s in stays), key=repr
+    )
     assert [s.start for s in lives.pet] == sorted(s.start for s in lives.pet)
 
 
