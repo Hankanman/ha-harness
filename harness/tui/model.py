@@ -69,7 +69,7 @@ def describe(path: Path) -> InstanceRow:
             path=path,
             state=state,
             simulating=instance.simulator_running(),
-            profile=str(meta.get("profile", "")),
+            profile=str(meta.get("profile") or ""),
             url=instance.base_url if meta.get("port") else "",
             integrations=", ".join(instance.integrations) or "none",
         )

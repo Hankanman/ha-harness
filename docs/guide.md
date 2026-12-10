@@ -16,9 +16,10 @@ single recursive delete.
 ## Quick start
 
 ```bash
-uv run harness new                                  # five areas, 14 days lived, started
-uv run harness new --name rel --with aod@latest     # with an occupancy source
-uv run harness new --name mine --with path/to/custom_components/my_thing
+uv run harness new                                  # plain Home Assistant, started
+uv run harness new --name home --profile house      # five areas, 14 days lived
+uv run harness new --name rel --with aod@latest     # an occupancy source, and a house for it
+uv run harness new --name mine --profile house --with path/to/custom_components/my_thing
 uv run harness profiles
 ```
 
@@ -41,7 +42,14 @@ more than one:
 | `<plugin>@ref:<git ref>` | A git ref of the checkout, extracted. |
 | `<plugin>@/path` | That directory, linked. |
 | `path/to/custom_components/my_thing` | Any integration, linked as it is. The harness doesn't configure it: add it through the UI. |
-| `none` | Nothing: a bare house. |
+| `none` | No integration. |
+
+On its own the harness builds plain Home Assistant. The house is made of
+parts, installed when asked for: `household` (the people, and what `--profile`
+chooses), which is built on `devices` (rooms and mock sensors), which is built
+on `backfill` (the days of history). `--profile` installs them, as does a
+plugin that requires a house, like `aod`, which then gets the `house` profile.
+A path to an integration gets no house unless `--profile` is given.
 
 Without `--with`, `new` installs what the `pyproject.toml` in the directory
 you run from lists under `[tool.harness] integrations`, if anything.
@@ -55,10 +63,11 @@ integration's source and version, so `restore` reinstalls the same code.
 A plugin tells the harness how to set an integration up for a profile: which
 config entries to write before the first start, how to tell it has finished
 setting up, which entity `score` grades per area, and any options or
-commands of its own. It is a `harness.plugins.Plugin` subclass, found by name
+commands of its own. Its `requires` names the parts it is built on, by default
+`("household",)`. It is a `harness.plugins.Plugin` subclass, found by name
 in this order (later wins):
 
-1. the bundled ones (`aod`);
+1. the bundled ones (`aod`, and the parts above);
 2. the `harness.plugins` entry-point group of installed packages;
 3. `[tool.harness.plugins]` in the project's `pyproject.toml`.
 

@@ -35,7 +35,7 @@ A project's defaults live in its ``pyproject.toml``::
 from __future__ import annotations
 
 import argparse
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from importlib import import_module, metadata
@@ -52,7 +52,12 @@ if TYPE_CHECKING:
     from ..profiles import Profile
 
 #: Plugins that ship with the harness, by name.
-BUNDLED: dict[str, str] = {"aod": "harness.plugins.aod:plugin"}
+BUNDLED: dict[str, str] = {
+    "aod": "harness.plugins.aod:plugin",
+    "backfill": "harness.plugins.backfill:plugin",
+    "devices": "harness.plugins.devices:plugin",
+    "household": "harness.plugins.household:plugin",
+}
 
 #: The entry point group installed packages register plugins under.
 ENTRY_POINT_GROUP = "harness.plugins"
@@ -82,7 +87,7 @@ class BuildContext:
     """
 
     config_dir: Path
-    profile: Profile
+    profile: Profile | None
     code_dir: Path
     options: Mapping[str, Any] = field(default_factory=dict)
     time_zone: str = "Europe/London"
@@ -131,6 +136,11 @@ class Plugin:
     title: str = ""
     github: str | None = None
     release_asset: str | None = None
+    #: Parts of the harness it is built on, installed with it. An integration
+    #: needs a lived-in house unless it says otherwise.
+    requires: tuple[str, ...] = ("household",)
+    #: A part of the harness rather than an integration with code to install.
+    part: bool = False
 
     def local_path(self, project: Path) -> Path | None:
         """Where the integration's code is in a checkout, for ``@local``.
@@ -245,6 +255,8 @@ class LocalIntegration(Plugin):
         path: Its directory, ``custom_components/<domain>``.
     """
 
+    requires = ()
+
     def __init__(self, path: Path) -> None:
         """Describe the integration at ``path``."""
         self.path = path.resolve()
@@ -256,16 +268,35 @@ class LocalIntegration(Plugin):
         return self.path
 
 
-def builtins() -> list[Plugin]:
-    """The parts of the harness every instance is built with, in build order.
+def parts(names: Iterable[str]) -> list[Plugin]:
+    """The named parts of the harness and all they require, in build order.
 
-    They use the same hooks as any plugin, but are not chosen with ``--with``
-    or recorded in ``harness.json`` yet.
+    They use the same hooks as any plugin, but have no code to install and
+    are not recorded in ``harness.json``. A part is built after what it
+    requires, apart from ``backfill``, which only acts once the instance
+    exists.
+
+    Args:
+        names: What was asked for; names that are not parts are ignored.
+
+    Raises:
+        PluginError: If a part can't be loaded.
     """
-    from .backfill import Backfill  # noqa: PLC0415 - these import this module
-    from .devices import Devices  # noqa: PLC0415
+    found: dict[str, Plugin] = {}
 
-    return [Devices(), Backfill()]
+    def add(name: str) -> None:
+        if name in found or name not in BUNDLED:
+            return
+        plugin = _load(BUNDLED[name])
+        if not plugin.part:
+            return
+        for required in plugin.requires:
+            add(required)
+        found[name] = plugin
+
+    for name in names:
+        add(name)
+    return list(found.values())
 
 
 def project_config(project: Path) -> dict[str, Any]:

@@ -15,6 +15,8 @@ class Backfill(Plugin):
 
     name = "backfill"
     title = "Backfill"
+    part = True
+    requires = ()
 
     def after_create(self, instance: Instance, context: BuildContext) -> None:
         """Boot the instance on a fast clock and live the days into it."""
@@ -28,3 +30,6 @@ class Backfill(Plugin):
             seed=str(context.seed),
             until=context.until,
         )
+
+
+plugin = Backfill()

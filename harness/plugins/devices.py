@@ -47,9 +47,12 @@ class Devices(Plugin):
     name = "devices"
     domain = mock_config.DEVICES_DOMAIN
     title = "Mock devices"
+    part = True
+    requires = ("backfill",)
 
     def configure(self, context: BuildContext) -> Configured:
         """Link the integration, create the rooms and describe the devices."""
+        assert context.profile is not None
         link_devices(context.config_dir)
         storage.write_area_registry(context.config_dir, context.profile)
         return Configured(
@@ -60,3 +63,6 @@ class Devices(Plugin):
     def restore_code(self, config_dir: Path) -> None:
         """Link the integration again."""
         link_devices(config_dir)
+
+
+plugin = Devices()

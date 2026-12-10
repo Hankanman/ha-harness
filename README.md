@@ -11,9 +11,10 @@ Needs Python 3.14.2 or newer, as Home Assistant does. The easiest route is
 
 ```bash
 uvx ha-harness profiles
-uvx ha-harness new                          # a house, 14 days of history, started
-uvx ha-harness new --with aod@latest        # with Area Occupancy Detection's newest release
-uvx ha-harness new --with custom_components/my_thing
+uvx ha-harness new                          # plain Home Assistant, started
+uvx ha-harness new --profile house          # a house, 14 days of history
+uvx ha-harness new --with aod@latest        # a house with Area Occupancy Detection's newest release
+uvx ha-harness new --profile house --with custom_components/my_thing
 ```
 
 Instances are created under `instances/` in the directory you run from, so run

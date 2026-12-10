@@ -31,7 +31,7 @@ from typing import Any
 from . import history, mock_config, plugins, sources, storage
 from .client import ApiError, Client
 from .plugins import BuildContext, LocalIntegration, Plugin, PluginError
-from .profiles import PROFILES, Profile, get_profile
+from .profiles import DEFAULT_PROFILE, PROFILES, Profile, get_profile
 from .sources import Source
 
 #: Marker file identifying a directory as a harness instance. ``destroy``
@@ -122,7 +122,7 @@ class Instance:
         cls,
         path: Path,
         *,
-        profile_name: str,
+        profile_name: str | None = None,
         integrations: Sequence[tuple[Plugin, Source]] = (),
         options: Mapping[str, Any] | None = None,
         days: int,
@@ -139,7 +139,9 @@ class Instance:
         Args:
             path: Directory to create. Must not already exist unless
                 ``force``.
-            profile_name: Profile to build.
+            profile_name: Profile to build. Without one the instance is
+                plain Home Assistant, unless an integration requires a house,
+                which is then the default profile.
             integrations: What to install, and from where. Each plugin
                 configures its integration for the profile before the
                 instance first starts.
@@ -177,7 +179,12 @@ class Instance:
                 old.stop()
             cls._remove_tree(path)
 
-        profile = get_profile(profile_name)
+        wanted = ["household"] if profile_name is not None else []
+        for plugin, _source in integrations:
+            wanted += [plugin.name, *plugin.requires]
+        builtins = plugins.parts(wanted)
+        integrations = [(p, s) for p, s in integrations if not p.part]
+        profile = get_profile(profile_name or DEFAULT_PROFILE) if builtins else None
         port = port or free_port()
         options = dict(options or {})
 
@@ -187,7 +194,6 @@ class Instance:
         # The real marker overwrites this once the build completes.
         (path / MARKER).write_text(json.dumps({"building": True}), encoding="utf-8")
 
-        builtins = plugins.builtins()
         base = BuildContext(
             config_dir=path,
             profile=profile,
@@ -256,7 +262,7 @@ class Instance:
         storage.write_config_entries(path, entries)
 
         counts: dict[str, int] = {}
-        if days > 0 and not backfill:
+        if profile is not None and days > 0 and not backfill:
             histories = history.generate(
                 profile, days=days, time_zone=time_zone, seed=seed, end=until
             )
@@ -276,11 +282,14 @@ class Instance:
                 )
 
         meta = {
-            "profile": profile.name,
+            "profile": profile.name if profile else None,
             "integrations": installed,
-            "days": days,
+            # No house, no history.
+            "days": days if profile else 0,
             "seed": seed,
-            "seeding": "backfill" if backfill and days > 0 else "database",
+            "seeding": (
+                "backfill" if profile and backfill and days > 0 else "database"
+            ),
             "time_zone": time_zone,
             "port": port,
             "frontend": frontend,
@@ -403,7 +412,7 @@ class Instance:
         Raises:
             InstanceError: If an integration can't be reinstalled.
         """
-        for builtin in plugins.builtins():
+        for builtin in plugins.parts(["household"] if self.meta["profile"] else []):
             builtin.restore_code(self.path)
         for name, notes in self.integrations.items():
             try:
@@ -470,7 +479,15 @@ class Instance:
 
     @property
     def profile(self) -> Profile:
-        """The profile the instance was built from."""
+        """The profile the instance was built from.
+
+        Raises:
+            InstanceError: If it is plain Home Assistant, built from none.
+        """
+        if self.meta["profile"] is None:
+            raise InstanceError(
+                f"{self.path} has no house; build one with --profile to use this"
+            )
         if self.meta["profile"] not in PROFILES:
             plugins.register_profiles(plugins.available(Path.cwd()))
         return get_profile(self.meta["profile"])

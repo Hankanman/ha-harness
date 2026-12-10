@@ -37,6 +37,41 @@ class TestBoundary:
         assert offenders == []
 
 
+class TestParts:
+    def test_a_part_brings_what_it_is_built_on(self) -> None:
+        names = [part.name for part in plugins.parts(["household"])]
+
+        assert names == ["backfill", "devices", "household"]
+
+    def test_without_a_profile_the_instance_has_no_house(self, tmp_path) -> None:
+        built = instance_module.Instance.create(
+            tmp_path / "bare", days=14, seed=1, time_zone="UTC", port=8123
+        )
+
+        assert built.meta["profile"] is None
+        assert built.meta["days"] == 0
+        assert not (built.path / "custom_components").exists()
+        with pytest.raises(instance_module.InstanceError, match="no house"):
+            _ = built.profile
+
+    def test_a_plugin_that_requires_a_house_gets_one(self, tmp_path) -> None:
+        class NeedsHouse(plugins.Plugin):
+            name = "needs-house"
+            part = True
+
+        built = instance_module.Instance.create(
+            tmp_path / "inst",
+            integrations=[(NeedsHouse(), None)],
+            days=0,
+            seed=1,
+            time_zone="UTC",
+            port=8123,
+        )
+
+        assert built.profile.name == "house"
+        assert built.integrations == {}
+
+
 class TestBundledAod:
     def test_every_channel_has_a_section(self) -> None:
         assert set(aod.SECTIONS) == set(CHANNELS)

@@ -154,9 +154,12 @@ def add_build_arguments(
     )
     parser.add_argument(
         "--profile",
-        default=DEFAULT_PROFILE,
+        default=None,
         choices=sorted(PROFILES),
-        help=f"which profile to build (default: {DEFAULT_PROFILE})",
+        help=(
+            "the house to build; without it plain Home Assistant, or the "
+            f"{DEFAULT_PROFILE} profile if an integration needs a house"
+        ),
     )
     parser.add_argument(
         "--days",
@@ -252,11 +255,17 @@ def build(args: argparse.Namespace, available: dict[str, Plugin]) -> Instance:
     )
     rows = instance.meta["rows"]
     print(f"{colour('created', GREEN)} {path}")
-    print(f"  profile       {args.profile} ({len(instance.profile.areas)} areas)")
+    if instance.meta["profile"] is None:
+        print("  profile       none (plain Home Assistant)")
+    else:
+        print(
+            f"  profile       {instance.meta['profile']} "
+            f"({len(instance.profile.areas)} areas)"
+        )
     for name, notes in instance.integrations.items():
         print(f"  integration   {name} {notes['version']}")
     if not instance.integrations:
-        print("  integration   none (a bare house)")
+        print("  integration   none")
     print(f"  time zone     {args.time_zone}")
     if instance.meta.get("seeding") == "backfill":
         print(f"  backfilled    {args.days} days, lived through Home Assistant")
@@ -292,7 +301,7 @@ def start(instance: Instance, *, follow: bool, simulating: bool = True) -> int:
     for name, status in statuses.items():
         print(f"  {name:13s} {status}")
     print(f"  log           {instance.path / 'home-assistant.log'}")
-    if simulating:
+    if simulating and instance.meta["profile"] is not None:
         pid = instance.start_simulator()
         print(
             f"  simulating    pid {pid}, log {instance.simulator_log_path}; "
