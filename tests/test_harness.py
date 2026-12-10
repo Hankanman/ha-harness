@@ -37,6 +37,7 @@ from harness import (
     snapshots,
     storage,
 )
+from harness.plugins import devices
 from harness.profiles import (
     CHANNELS,
     FAULT_SILENT,
@@ -662,7 +663,7 @@ class TestSnapshots:
         assert (target / snapshots.RECORDER_DB).is_file()
         code = target / "custom_components"
         assert (code / mock_config.DEVICES_DOMAIN).resolve() == (
-            instance_module.DEVICES_INTEGRATION
+            devices.DEVICES_INTEGRATION
         )
         assert restored.meta["restored_from"] == "month"
         assert restored.meta["pid"] is None

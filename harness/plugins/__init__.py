@@ -74,6 +74,8 @@ class BuildContext:
         days: Days of history the instance is built with.
         seed: The history's seed.
         until: Where the history ends, if not now.
+        backfill: Whether the days are to be lived through Home Assistant,
+            rather than written straight into stores (``new --seed-db``).
     """
 
     config_dir: Path
@@ -84,6 +86,7 @@ class BuildContext:
     days: int = 0
     seed: int = 1234
     until: datetime | None = None
+    backfill: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,10 +99,12 @@ class Configured:
         meta: Notes kept in the instance's ``harness.json`` under the
             integration's name (an entry id, say), handed back to the
             plugin's later calls.
+        config: Top-level sections to add to ``configuration.yaml``.
     """
 
     entries: list[dict[str, Any]] = field(default_factory=list)
     meta: dict[str, Any] = field(default_factory=dict)
+    config: dict[str, Any] = field(default_factory=dict)
 
 
 class Plugin:
@@ -148,6 +153,12 @@ class Plugin:
         """
         del context
         return Configured()
+
+    def after_create(self, instance: Instance, context: BuildContext) -> None:
+        """Act on the finished instance, saved to disk but not yet started."""
+
+    def restore_code(self, config_dir: Path) -> None:
+        """Put code the plugin links in back, after a snapshot is restored."""
 
     def seed_history(
         self,
@@ -236,6 +247,18 @@ class LocalIntegration(Plugin):
         """Its own directory, wherever the harness runs."""
         del project
         return self.path
+
+
+def builtins() -> list[Plugin]:
+    """The parts of the harness every instance is built with, in build order.
+
+    They use the same hooks as any plugin, but are not chosen with ``--with``
+    or recorded in ``harness.json`` yet.
+    """
+    from .backfill import Backfill  # noqa: PLC0415 - these import this module
+    from .devices import Devices  # noqa: PLC0415
+
+    return [Devices(), Backfill()]
 
 
 def project_config(project: Path) -> dict[str, Any]:

@@ -47,33 +47,6 @@ DEFAULT_PASSWORD = "devpassword"
 #: processes the harness starts so they import the same harness.
 HARNESS_ROOT = Path(__file__).resolve().parent.parent
 
-#: The harness's own integration, which provides the mock devices.
-DEVICES_INTEGRATION = (
-    Path(__file__).resolve().parent / "integration" / mock_config.DEVICES_DOMAIN
-)
-
-
-def link_devices(path: Path) -> None:
-    """Link the harness's mock devices integration into an instance.
-
-    ``custom_components`` is a real directory with one entry per
-    integration; an instance from before that, whose ``custom_components``
-    was a single link, is converted.
-
-    Args:
-        path: The instance directory.
-    """
-    target = path / "custom_components"
-    if target.is_symlink() or target.is_file():
-        target.unlink()
-    target.mkdir(exist_ok=True)
-    link = target / mock_config.DEVICES_DOMAIN
-    if link.is_symlink() or link.is_file():
-        link.unlink()
-    elif link.exists():
-        shutil.rmtree(link)
-    link.symlink_to(DEVICES_INTEGRATION, target_is_directory=True)
-
 
 def child_environment() -> dict[str, str]:
     """The environment for a process the harness starts.
@@ -209,11 +182,27 @@ class Instance:
         # raises, the half-built instance can still be replaced with --force.
         # The real marker overwrites this once the build completes.
         (path / MARKER).write_text(json.dumps({"building": True}), encoding="utf-8")
-        link_devices(path)
 
+        builtins = plugins.builtins()
+        base = BuildContext(
+            config_dir=path,
+            profile=profile,
+            code_dir=path / "custom_components",
+            options=options,
+            time_zone=time_zone,
+            days=days,
+            seed=seed,
+            until=until,
+            backfill=backfill,
+        )
         installed: dict[str, dict[str, Any]] = {}
         contexts: dict[str, BuildContext] = {}
-        entries: list[dict[str, Any]] = [storage.devices_entry(profile)]
+        entries: list[dict[str, Any]] = []
+        sections: dict[str, Any] = {}
+        for builtin in builtins:
+            configured = builtin.configure(base)
+            entries.extend(configured.entries)
+            sections.update(configured.config)
         try:
             for plugin, source in integrations:
                 if plugin.name in installed:
@@ -230,9 +219,11 @@ class Instance:
                     days=days,
                     seed=seed,
                     until=until,
+                    backfill=backfill,
                 )
                 configured = plugin.configure(context)
                 entries.extend(configured.entries)
+                sections.update(configured.config)
                 contexts[plugin.name] = context
                 installed[plugin.name] = {
                     "domain": plugin.domain,
@@ -253,11 +244,11 @@ class Instance:
                 port=port,
                 history_days=days,
                 domains=[item["domain"] for item in installed.values()],
+                sections=sections,
             ),
             encoding="utf-8",
         )
         storage.write_http_config(path, port)
-        storage.write_area_registry(path, profile)
         storage.write_config_entries(path, entries)
 
         counts: dict[str, int] = {}
@@ -297,11 +288,10 @@ class Instance:
         }
         instance = cls(path=path, meta=meta)
         instance.save()
-        if backfill and days > 0:
-            # Needs the finished instance on disk: it boots from it.
-            from . import backfill as backfill_module  # noqa: PLC0415
-
-            backfill_module.run(path, days=days, seed=str(seed), until=until)
+        for builtin in builtins:
+            builtin.after_create(instance, base)
+        for plugin, _source in integrations:
+            plugin.after_create(instance, contexts[plugin.name])
         return instance
 
     @classmethod
@@ -409,7 +399,8 @@ class Instance:
         Raises:
             InstanceError: If an integration can't be reinstalled.
         """
-        link_devices(self.path)
+        for builtin in plugins.builtins():
+            builtin.restore_code(self.path)
         for name, notes in self.integrations.items():
             try:
                 version = sources.install(

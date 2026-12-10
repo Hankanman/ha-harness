@@ -23,7 +23,7 @@ buried in missing-dependency errors for integrations nobody is testing.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 import yaml
@@ -537,6 +537,7 @@ def build(
     port: int,
     history_days: int = 0,
     domains: Iterable[str] = (),
+    sections: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Assemble the full configuration for a profile.
 
@@ -556,6 +557,7 @@ def build(
             the port, and to keep the two in one place.
         history_days: Days of history the instance is built with; the
             recorder keeps at least a week longer.
+        sections: What the plugins add; ``profile_sections`` when not given.
 
     Returns:
         The configuration as a mapping ready to be dumped to YAML.
@@ -598,12 +600,26 @@ def build(
         config["onboarding"] = {}
         config["websocket_api"] = {}
 
-    config.update(_helpers(profile))
-    if templates := _template_entities(profile):
-        config["template"] = templates
-    if profile.household is not None:
-        config["person"] = _people(profile)
+    config.update(profile_sections(profile) if sections is None else sections)
     return config
+
+
+def profile_sections(profile: Profile) -> dict[str, Any]:
+    """The configuration a profile's rooms and household need.
+
+    Args:
+        profile: The profile to render.
+
+    Returns:
+        The helpers behind the mock sensors, and the household's template
+        entities and persons.
+    """
+    sections: dict[str, Any] = dict(_helpers(profile))
+    if templates := _template_entities(profile):
+        sections["template"] = templates
+    if profile.household is not None:
+        sections["person"] = _people(profile)
+    return sections
 
 
 def debug_logger(domain: str) -> str:
@@ -619,6 +635,7 @@ def render(
     port: int,
     history_days: int = 0,
     domains: Iterable[str] = (),
+    sections: Mapping[str, Any] | None = None,
 ) -> str:
     """Render a profile's configuration as YAML text.
 
@@ -629,6 +646,7 @@ def render(
         port: Port to listen on.
         history_days: Days of history the instance is built with.
         domains: The integrations installed, logged at debug.
+        sections: What the plugins add; ``profile_sections`` when not given.
 
     Returns:
         The YAML document, with a header explaining where it came from.
@@ -640,6 +658,7 @@ def render(
         port=port,
         history_days=history_days,
         domains=domains,
+        sections=sections,
     )
     body = yaml.safe_dump(config, sort_keys=False, default_flow_style=False, width=100)
     return (
