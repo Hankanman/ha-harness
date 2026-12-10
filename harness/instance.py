@@ -171,6 +171,10 @@ class Instance:
                 raise InstanceError(
                     f"{path} already exists; pass --force to replace it"
                 )
+            # Stop it first: left running, it writes into its replacement.
+            if (path / MARKER).is_file():
+                old = cls(path, json.loads((path / MARKER).read_text(encoding="utf-8")))
+                old.stop()
             cls._remove_tree(path)
 
         profile = get_profile(profile_name)
