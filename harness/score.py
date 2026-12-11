@@ -22,7 +22,7 @@ for any integration at all.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 import json
 from pathlib import Path
@@ -413,6 +413,16 @@ def entity_template(template: str) -> Callable[[str], str]:
     return lambda slug: template.replace("{area}", slug)
 
 
+def _so_far(truth: Truth) -> Truth:
+    """``truth`` without what hasn't happened yet.
+
+    A running simulation writes its plan ahead of the clock, and only takes
+    back what it didn't drive when it stops.
+    """
+    ahead = [(datetime.now(UTC), datetime.max.replace(tzinfo=UTC))]
+    return replace(truth, covered=subtract(truth.covered, ahead))
+
+
 def missing_history(config_dir: Path) -> timedelta | None:
     """How much of the truth's end the recorder holds nothing for, if any.
 
@@ -425,7 +435,7 @@ def missing_history(config_dir: Path) -> timedelta | None:
     Returns:
         The lost stretch when it is over an hour, else ``None``.
     """
-    truth = read_truth(config_dir / TRUTH_FILE)
+    truth = _so_far(read_truth(config_dir / TRUTH_FILE))
     recorder = config_dir / "home-assistant_v2.db"
     if not truth.covered or not recorder.is_file():
         return None
@@ -465,7 +475,7 @@ def score_instance(
     Raises:
         FileNotFoundError: If it has no truth file or no recorder.
     """
-    truth = read_truth(config_dir / TRUTH_FILE)
+    truth = _so_far(read_truth(config_dir / TRUTH_FILE))
     if last_hours and truth.covered:
         since = truth.covered[-1][1] - timedelta(hours=last_hours)
     recorder = config_dir / "home-assistant_v2.db"

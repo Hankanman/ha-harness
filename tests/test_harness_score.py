@@ -199,6 +199,26 @@ class TestInstance:
         _recorder(tmp_path / "home-assistant_v2.db", [(entity, "off", _at(540))])
         assert score.missing_history(tmp_path) is None
 
+    def test_a_running_simulations_plan_ahead_is_not_scored(self, tmp_path) -> None:
+        """The truth reaches a day past now, as it does while simulating."""
+        now = datetime.now(UTC)
+        log = score.TruthLog(tmp_path / score.TRUTH_FILE, reset=True)
+        log.window(now - timedelta(hours=2), now + timedelta(hours=24))
+        entity = "binary_sensor.kitchen_occupied"
+        _recorder(
+            tmp_path / "home-assistant_v2.db",
+            [(entity, "off", now - timedelta(hours=2)), (entity, "on", now)],
+        )
+
+        assert score.missing_history(tmp_path) is None
+        (result,) = score.score_instance(
+            tmp_path,
+            [("kitchen", "Kitchen")],
+            score.entity_template("binary_sensor.{area}_occupied"),
+            last_hours=1,
+        )
+        assert result.hours == pytest.approx(1, abs=0.01)
+
     def test_no_truth_is_an_error(self, tmp_path) -> None:
         with pytest.raises(FileNotFoundError):
             score.score_instance(
