@@ -59,7 +59,7 @@ Issues = "https://github.com/Hankanman/ha-harness/issues"
 harness = "harness.cli:main"
 
 [dependency-groups]
-dev = ["basedpyright==1.40.2", "pytest-cov", "ruff==0.15.2"]
+dev = ["basedpyright==1.40.2", "pytest-cov", "pre-commit", "ruff==0.17.6"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["harness"]
@@ -213,6 +213,7 @@ ignore = [
   "PLR0911", # Too many return statements ({returns} > {max_returns})
   "PLR0912", # Too many branches ({branches} > {max_branches})
   "PLR0913", # Too many arguments to function call ({c_args} > {max_args})
+  "PLR0917", # Too many positional arguments: same reason as PLR0913
   "PLR0915", # Too many statements ({statements} > {max_statements})
   "PLR2004", # Magic value used in comparison, consider replacing {value} with a constant variable
   "PLW1641", # __eq__ without __hash__

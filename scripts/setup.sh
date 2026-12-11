@@ -481,6 +481,10 @@ sync_environment() {
     die "Couldn't create the virtual environment."
   fi
   ok "dependencies installed into .venv"
+  if [ -d .git ] || [ -f .git ]; then
+    uv run --no-sync pre-commit install >/dev/null &&
+      ok "pre-commit hooks installed (ruff on every commit)"
+  fi
 }
 
 verify() {

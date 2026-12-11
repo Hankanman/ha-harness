@@ -7,3 +7,4 @@ instances/
 .coverage
 dist/
 .playwright-mcp/
+.claude/
