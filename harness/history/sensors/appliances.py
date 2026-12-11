@@ -21,7 +21,7 @@ from ...profiles import (
 from ...spans import intersect, merge
 from ...timeline import LOADING, TO_DRYER
 from ..model import AreaHistory, Run
-from ..signals import _alternating, _dark_spans, _labelled_spans, _presence_at, _walk
+from ..signals import _alternating, _dark_spans, _presence_at, _walk, labelled_spans
 
 
 def _cooking_spells(history: AreaHistory) -> list[tuple[datetime, datetime]]:
@@ -32,7 +32,7 @@ def _cooking_spells(history: AreaHistory) -> list[tuple[datetime, datetime]]:
     through all of it, in an empty kitchen for the steps out.
     """
     spells: list[tuple[datetime, datetime]] = []
-    for a, b in _labelled_spans(history, "cooking"):
+    for a, b in labelled_spans(history, "cooking"):
         if spells and a - spells[-1][1] < timedelta(minutes=15):
             spells[-1] = (spells[-1][0], b)
         else:
@@ -80,7 +80,7 @@ def _laundry_runs(
             b + timedelta(minutes=1),
             b + timedelta(minutes=1 + rng.uniform(low, high)),
         )
-        for _, b in _labelled_spans(history, label)
+        for _, b in labelled_spans(history, label)
     ]
 
 
@@ -110,7 +110,7 @@ def _appliance_runs(
     awake = merge((p.start, p.end) for p in history.presence if p.awake > 0)
     on: list[tuple[datetime, datetime]] = []
     if kind == APPLIANCE_KETTLE:
-        breakfast = _labelled_spans(history, "breakfast")
+        breakfast = labelled_spans(history, "breakfast")
         for a, b in awake:
             chance = 0.9 if intersect([(a, b)], breakfast) else 0.3
             if rng.random() < chance:
@@ -119,7 +119,7 @@ def _appliance_runs(
     elif kind in (APPLIANCE_OVEN, APPLIANCE_DISHWASHER):
         tz = ZoneInfo(history.time_zone)
         dinners: dict[date, tuple[datetime, datetime]] = {}
-        for a, b in _labelled_spans(history, "dinner"):
+        for a, b in labelled_spans(history, "dinner"):
             day = a.astimezone(tz).date()
             first = dinners.get(day)
             dinners[day] = (min(first[0], a), max(first[1], b)) if first else (a, b)

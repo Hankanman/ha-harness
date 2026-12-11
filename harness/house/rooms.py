@@ -111,6 +111,9 @@ class AreaSpec:
             (``APPLIANCE_*``), with a household; one not named is a chain.
         floor: The floor it is on, a key of ``FLOORS``, or ``None``. The
             integration builds floor-wide sensors from floors.
+        damp: Percentage points its humidity sits above a dry room's
+            all day, empty or not (a bathroom that never quite dries):
+            what makes high humidity there say nothing about a shower.
     """
 
     slug: str
@@ -126,6 +129,7 @@ class AreaSpec:
     volume_m3: float = 40.0
     appliances: tuple[str, ...] = ()
     floor: str | None = None
+    damp: float = 0.0
 
     def device_key(self, channel: str, index: int) -> str:
         """The device a sensor belongs to, as a key unique in the profile.
@@ -175,6 +179,7 @@ class Room:
     volume_m3: float = 40.0
     floor: str | None = None
     occupancy: OccupancySpec | None = None
+    damp: float = 0.0
 
     def fitted(
         self,
@@ -200,6 +205,7 @@ class Room:
             volume_m3=self.volume_m3,
             appliances=appliances,
             floor=self.floor,
+            damp=self.damp,
         )
 
 

@@ -251,9 +251,7 @@ def _dark_spans(history: AreaHistory) -> list[tuple[datetime, datetime]]:
     return spans
 
 
-def _labelled_spans(
-    history: AreaHistory, label: str
-) -> list[tuple[datetime, datetime]]:
+def labelled_spans(history: AreaHistory, label: str) -> list[tuple[datetime, datetime]]:
     """When someone in the area was doing ``label`` (dinner, breakfast)."""
     return merge(
         (segment.start, segment.end)

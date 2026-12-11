@@ -263,7 +263,7 @@ class TestActivityTruth:
         for a, b in stays:
             assert any(o_a <= a and b <= o_b for o_a, o_b in occupied)
 
-    def test_a_profile_without_a_desk_writes_no_activities(
+    def test_a_profile_without_a_desk_writes_no_desk_activity(
         self, tmp_path: Path
     ) -> None:
         path = tmp_path / score.TRUTH_FILE
@@ -275,5 +275,6 @@ class TestActivityTruth:
             seed="s",
             truth=score.TruthLog(path, reset=True),
         )
-        assert '"activity"' not in path.read_text()
-        assert score.read_truth(path).activities == {}
+        # Showers and baths are written for any household, but nothing else.
+        kinds = {kind for _, kind in score.read_truth(path).activities}
+        assert kinds <= {"showering", "bathing"}

@@ -12,7 +12,7 @@ from collections.abc import Callable, Mapping
 import sys
 from typing import Any
 
-from .. import cli, score, simulate
+from .. import cli, score, simulate, washing
 from ..instance import Instance
 from ..profiles import DEFAULT_PROFILE, PROFILES
 from . import Plugin
@@ -30,10 +30,43 @@ def _entity_for(
     return None
 
 
+def _score_washing(
+    args: argparse.Namespace, instance: Instance, areas: list[tuple[str, str]]
+) -> int:
+    """Grade how an activity entity named the showers and baths."""
+    try:
+        entity_for = score.entity_template(args.washing)
+        scores = washing.score_instance(
+            instance.path, areas, entity_for, last_hours=args.hours
+        )
+    except ValueError as err:
+        print(err, file=sys.stderr)
+        return 1
+    except FileNotFoundError as err:
+        print(
+            f"nothing to score in {instance.path}: no {err.filename}. Scoring "
+            "needs an instance that lived through backfill or the real-time "
+            "simulation (not --seed-db).",
+            file=sys.stderr,
+        )
+        return 1
+    if not scores:
+        print(
+            "no shower or bath to score: the profile has none (try "
+            "family-damp-bathroom), or the entity has no history yet",
+            file=sys.stderr,
+        )
+        return 1
+    print(washing.scores_json(scores) if args.json else washing.format_scores(scores))
+    return cli.after_command("score", args, instance)
+
+
 def cmd_score(args: argparse.Namespace) -> int:
     """Grade an instance's occupancy against the truth it was driven with."""
     instance = Instance.load(cli.instance_path(args))
     areas = [(area.slug, area.name) for area in instance.profile.areas]
+    if args.washing:
+        return _score_washing(args, instance, areas)
     try:
         entity_for = _entity_for(args, instance)
     except ValueError as err:
@@ -173,6 +206,17 @@ class Household(Plugin):
             type=float,
             default=0.0,
             help="leave out visits shorter than this many seconds (walks through)",
+        )
+        grade.add_argument(
+            "--washing",
+            default=None,
+            metavar="ENTITY",
+            help=(
+                "grade the naming of showers and baths instead: the activity "
+                "entity per area, with {area} for its slug (e.g. "
+                "sensor.{area}_detected_activity), whose state is the "
+                "activity's name"
+            ),
         )
         grade.add_argument("--json", action="store_true", help="print JSON")
         grade.set_defaults(func=cmd_score)

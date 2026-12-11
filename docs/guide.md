@@ -213,6 +213,7 @@ adds it in all three places.
 | `family-bathroom-pir` | `family` with the bathroom's mmWave removed, leaving a PIR (`binary_sensor.bathroom_motion_1`), a door (`bathroom_door_1`) and humidity. Someone washing or sitting is still, so the PIR goes quiet while they are in, and the door is shut behind them (about nine stays in ten) and never left shut in an empty bathroom: a closed door is the only evidence of someone in a quiet room, about 60% of the time the bathroom is occupied. Every other room is `family`'s byte for byte. |
 | `family-laundry` | `family` with a utility room off the kitchen (`utility`): a PIR (`binary_sensor.utility_motion_1`), a washing machine (`utility_appliance_1`) and a dryer (`utility_appliance_2`), device class power. A parent washes on their days at home (the school-run parent Monday, Wednesday and Friday, the other on Saturday): loads the washer mid-morning, moves the wash to the dryer an hour and a half later and takes it out an hour and three quarters after that, six minutes a visit. The machines run (55-85 min and 70-100 min) with nobody in the room. The parents' days change with it, so the rooms they use and the study are not `family`'s byte for byte; the children's bedrooms and the loft are. |
 | `family-seats` | `family` with pressure sensors on seats: the living room sofa (`binary_sensor.living_room_sofa_1`), the bathroom's toilet seat (`bathroom_toilet_seat_1`) and the kitchen's dining chair (`kitchen_chair_1`). Each is on for a few minutes at a time while someone sits and covers only part of a stay. Every other sensor and room is `family`'s byte for byte. |
+| `family-damp-bathroom` | `family` with a bathroom that is always damp: its humidity sits 16 points above a dry room's (about 68% with nobody in, higher with someone), so high humidity says nothing about a shower. Its truth records each shower and bath (`showering`, `bathing`), and everything else is a short visit, so you can see whether an integration mistakes a visit for a wash (`score --washing`). Only the bathroom's humidity changes: every other room is `family`'s byte for byte. |
 | `family-hob` | `family` with a hob in the kitchen (`binary_sensor.kitchen_appliance_4`, device class power): its element cycles on for 20 s to 2 min and off for 10 to 60 s through the forty minutes of cooking before dinner, while the cook (Alex on weekends, Sam on weekdays) steps out to the living room once or twice for five to nine minutes, leaving it going. The cooks' evenings change with it, so the rooms they use (kitchen, living room, hallway, bathroom, bedroom) are not `family`'s byte for byte; the children's rooms and the study are. |
 | `family-mmwave-stuck` | `family` with the living room mmWave (`binary_sensor.living_room_mmwave_1`) stuck on for two to eight hours about every third day, empty room or not. Everything else is `family` byte for byte. |
 | `family-mmwave-drops` | `family` with the same mmWave reporting nobody there for two to ten minutes, about every other hour the room is occupied. Everything else is `family` byte for byte. |
@@ -617,11 +618,34 @@ whole spell, steps out included, so the kitchen is empty for part of it); and
 for seats `on_sofa`, `in_chair` and `on_toilet` (the whole stays the seat was
 used in, not just the bursts it was on for); and for a washer or dryer
 `laundry` (when someone was in the utility room, which is not when a machine
-was running: that is with nobody there). Read them with `harness.score.read_truth`, which returns
+was running: that is with nobody there); and, in any room with a household, `showering` and `bathing` (a stay labelled
+`getting ready` or `shower`, or `bath`: the same stays that steam the room). Read them with `harness.score.read_truth`, which returns
 `Truth.covered`, `.occupied` (by area name) and `.activities` (by
 `(area name, kind)`), and skips any record type it doesn't know. A sensor's own
 on-spans are not in the truth; they are in the recorder. A grader works out
 "sensor off while occupied" and "sensor on while empty" from the two.
+
+### Showers and baths
+
+An integration that names what someone is doing (`sensor.<area>_detected_activity`)
+can be wrong at a bathroom two ways: call a short visit a shower because the room
+is damp, or miss a real shower. `score --washing` grades that, from the
+`showering` and `bathing` truth and the entity's state, which is the activity's name:
+
+```bash
+uv run harness new --name damp --profile family-damp-bathroom --with aod
+uv run harness score --name damp --washing 'sensor.{area}_detected_activity'
+```
+
+| Column | Meaning |
+| --- | --- |
+| `washes`, `named`, `missed` | Showers and baths there were, how many it named by their own name while they went on, and the rest. |
+| `delay` | Median time from a wash starting to being named. |
+| `visits`, `mistaken`, `share` | Short visits (20 minutes or less) that were not a wash, how many it named a shower or a bath, and that as a share. |
+
+A room is damp by `AreaSpec.damp` (or `Room.damp`): percentage points its humidity
+sits above a dry room's all day. It is only humidity; a damp room's temperature is
+not modelled.
 
 ## Things worth knowing
 

@@ -11,7 +11,8 @@ The first generator gave every numeric sensor an "empty" average and an
   than the people in the room; they add a little warmth, the oven more,
   and an open window pulls it down.
 - **Humidity** jumps when someone showers or runs a bath and takes half an
-  hour or so to fall back; cooking lifts the kitchen.
+  hour or so to fall back; cooking lifts the kitchen. A damp room sits
+  above a dry one's all day.
 - **Light** is mostly daylight -- the sun's height, the day's cloud, and
   whether the blinds are open -- plus the room light, switched on by
   whoever is awake in a room that's too dark.
@@ -41,6 +42,11 @@ if TYPE_CHECKING:
 #: How often the room is stepped, and how often a sensor reports.
 STEP = timedelta(minutes=1)
 REPORT_EVERY = timedelta(minutes=10)
+
+#: What someone in a room is doing when they shower or bathe: what raises
+#: its humidity, and what the harness records as ``showering`` and ``bathing``.
+SHOWER_LABELS = frozenset({"getting ready", "shower"})
+BATH_LABELS = frozenset({"bath"})
 
 #: Outdoor CO2, ppm.
 OUTDOOR_CO2 = 420.0
@@ -230,9 +236,9 @@ def humidity(history: AreaHistory, rng: random.Random) -> list[tuple[datetime, f
     """Relative humidity in %: showers and baths, cooking, people, open windows."""
     head_count = household_presence(history)
     window = _spans_at(_sensor_spans(history, "window") or [])
-    showering = _spans_at(_labelled(history, frozenset({"getting ready", "bath"})))
+    showering = _spans_at(_labelled(history, SHOWER_LABELS | BATH_LABELS))
     cooking = _spans_at(_labelled(history, frozenset({"cooking", "breakfast"})))
-    baseline = 50.0
+    baseline = 50.0 + history.area.damp
     value = baseline
     values = []
     for moment in _steps(history):

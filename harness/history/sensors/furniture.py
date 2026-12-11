@@ -20,7 +20,7 @@ from ...spans import merge
 from ...timeline import IN_BED, LOADING, TO_DRYER, UNLOADING, bed_side
 from ..model import AreaHistory, Run
 from ..sensors.appliances import _cooking_spells
-from ..signals import _alternating, _labelled_spans
+from ..signals import _alternating, labelled_spans
 
 #: The shortest a seated block or a time away from it lasts.
 DESK_MIN_SEATED = timedelta(minutes=2)
@@ -53,7 +53,7 @@ def _desk_runs(
     The room's own occupancy sensors see him throughout, which is the point:
     this one has gaps while he is still there.
     """
-    stays = _labelled_spans(history, spec.activity) if spec.activity else []
+    stays = labelled_spans(history, spec.activity) if spec.activity else []
     share = min(max(spec.p_active_occupied, 0.01), 0.99)
     seated_mean = spec.mean_active_minutes * 60.0
     away_mean = seated_mean * (1.0 - share) / share
@@ -227,14 +227,14 @@ def _activities(
         side = "left" if index == 1 else "right"
         return {
             f"in_bed_{side}": _bed_spans(history, index),
-            "in_bed_awake": _labelled_spans(history, IN_BED),
+            "in_bed_awake": labelled_spans(history, IN_BED),
         }
     if spec.model == MODEL_APPLIANCE:
         kinds = history.area.appliances
         kind = kinds[index - 1] if index <= len(kinds) else None
         if kind == APPLIANCE_HOB:
             return {
-                "cooking": _labelled_spans(history, "cooking"),
+                "cooking": labelled_spans(history, "cooking"),
                 "cooking_spell": _cooking_spells(history),
             }
         if kind in (APPLIANCE_WASHER, APPLIANCE_DRYER):
@@ -246,10 +246,10 @@ def _activities(
                         TO_DRYER,
                         UNLOADING,
                     )
-                    for span in _labelled_spans(history, label)
+                    for span in labelled_spans(history, label)
                 )
             }
         return {}
     if spec.activity is None:
         return {}
-    return {spec.activity: _labelled_spans(history, spec.activity)}
+    return {spec.activity: labelled_spans(history, spec.activity)}

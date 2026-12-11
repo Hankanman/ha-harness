@@ -37,6 +37,7 @@ from ..profiles import (
     Profile,
     area_entities,
 )
+from ..spans import merge
 from ..timeline import Presence, Segment, area_presence, entries, exits, front_door
 from . import environment
 from .model import SAMPLE_INTERVAL, STEP, AreaHistory, Run, SensorHistory
@@ -55,6 +56,7 @@ from .signals import (
     _presence_at,
     _walk,
     _with_pulses,
+    labelled_spans,
 )
 
 
@@ -393,8 +395,23 @@ def generate(
                     for kind, spans in found.items():
                         history.activities.setdefault(kind, spans)
 
+        if people is not None:
+            history.activities.update(_washing(history))
         histories[area.slug] = history
     return histories
+
+
+def _washing(history: AreaHistory) -> dict[str, list[tuple[datetime, datetime]]]:
+    """When someone showered or bathed in the area, for the activities it has."""
+    labels_for = {
+        "showering": environment.SHOWER_LABELS,
+        "bathing": environment.BATH_LABELS,
+    }
+    spans = {
+        kind: merge(span for label in labels for span in labelled_spans(history, label))
+        for kind, labels in labels_for.items()
+    }
+    return {kind: washed for kind, washed in spans.items() if washed}
 
 
 def _merge_presence(presence: Sequence[Presence]) -> list[Run]:

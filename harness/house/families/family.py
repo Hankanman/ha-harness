@@ -505,6 +505,24 @@ PROFILES["family-bathroom-pir"] = with_area(
     "main evidence of someone in a quiet room.",
 )
 
+# A bathroom that never quite dries: its humidity sits sixteen points above
+# a dry room's all day (about 68% empty, higher with someone in), because the
+# window stays shut and the extractor is weak. High humidity there says
+# nothing about a shower, so an integration that reads "humid" as "someone is
+# washing" names every short visit a shower. The truth says which visits were:
+# ``showering`` and ``bathing`` in the bathroom's activities, the rest are
+# visits. Only the bathroom's humidity changes, so every other room is
+# `family`'s byte for byte.
+PROFILES["family-damp-bathroom"] = with_area(
+    PROFILES["family"],
+    replace(PROFILES["family"].area("bathroom"), damp=16.0),
+    "family-damp-bathroom",
+    "The family profile with a bathroom that is always damp (about 68% "
+    "humidity empty, steam from a shower on top), so a short visit looks "
+    "like a shower to anything that takes high humidity for one. Its truth "
+    "records each shower and bath as the activities showering and bathing.",
+)
+
 # A utility room off the kitchen with a washing machine and a dryer
 # (binary_sensor.utility_appliance_1 and _2, device class power) and a PIR.
 # On washing days (the school-run parent Monday, Wednesday and Friday, the

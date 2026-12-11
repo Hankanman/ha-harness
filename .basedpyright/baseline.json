@@ -1015,23 +1015,15 @@
                 "code": "reportPrivateUsage",
                 "range": {
                     "startColumn": 49,
-                    "endColumn": 64,
+                    "endColumn": 61,
                     "lineCount": 1
                 }
             },
             {
                 "code": "reportPrivateUsage",
                 "range": {
-                    "startColumn": 66,
-                    "endColumn": 78,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportPrivateUsage",
-                "range": {
-                    "startColumn": 80,
-                    "endColumn": 85,
+                    "startColumn": 63,
+                    "endColumn": 68,
                     "lineCount": 1
                 }
             },
@@ -1190,14 +1182,6 @@
                 "range": {
                     "startColumn": 22,
                     "endColumn": 34,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportPrivateUsage",
-                "range": {
-                    "startColumn": 36,
-                    "endColumn": 51,
                     "lineCount": 1
                 }
             },
@@ -1452,14 +1436,6 @@
                 "range": {
                     "startColumn": 11,
                     "endColumn": 16,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportUnusedFunction",
-                "range": {
-                    "startColumn": 4,
-                    "endColumn": 19,
                     "lineCount": 1
                 }
             },

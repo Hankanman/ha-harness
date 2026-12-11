@@ -163,14 +163,10 @@ def read_truth(path: Path) -> Truth:
     )
 
 
-def read_states(
+def read_changes(
     recorder: Path, entity_ids: Iterable[str]
-) -> dict[str, tuple[list[Span], list[Span]]]:
-    """Each entity's ``on`` and known (not unavailable) stretches from the recorder.
-
-    Returns:
-        entity_id -> ``(on, known)``.
-    """
+) -> dict[str, list[tuple[datetime, str]]]:
+    """Each entity's state changes from the recorder, oldest first."""
     wanted = list(entity_ids)
     connection = sqlite3.connect(f"file:{recorder}?mode=ro", uri=True)
     try:
@@ -185,15 +181,25 @@ def read_states(
         ).fetchall()
     finally:
         connection.close()
-
-    now = datetime.now(UTC)
     by_entity: dict[str, list[tuple[datetime, str]]] = {}
     for entity_id, state, stamp in rows:
         by_entity.setdefault(entity_id, []).append(
             (datetime.fromtimestamp(stamp, UTC), state)
         )
+    return by_entity
+
+
+def read_states(
+    recorder: Path, entity_ids: Iterable[str]
+) -> dict[str, tuple[list[Span], list[Span]]]:
+    """Each entity's ``on`` and known (not unavailable) stretches from the recorder.
+
+    Returns:
+        entity_id -> ``(on, known)``.
+    """
+    now = datetime.now(UTC)
     result: dict[str, tuple[list[Span], list[Span]]] = {}
-    for entity_id, changes in by_entity.items():
+    for entity_id, changes in read_changes(recorder, entity_ids).items():
         on: list[Span] = []
         known: list[Span] = []
         for (at, state), following in zip(
@@ -372,6 +378,15 @@ def _so_far(truth: Truth) -> Truth:
     """
     ahead = [(datetime.now(UTC), datetime.max.replace(tzinfo=UTC))]
     return replace(truth, covered=subtract(truth.covered, ahead))
+
+
+def load_truth(config_dir: Path) -> Truth:
+    """An instance's truth, without what hasn't happened yet.
+
+    Raises:
+        FileNotFoundError: If it has no truth file.
+    """
+    return _so_far(read_truth(config_dir / TRUTH_FILE))
 
 
 def missing_history(config_dir: Path) -> timedelta | None:
