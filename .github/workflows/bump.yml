@@ -1,0 +1,128 @@
+name: Bump Home Assistant
+
+# Follows Home Assistant: when it and pytest-homeassistant both have a newer
+# release, move the pins to it, test, and commit them to main. It releases
+# nothing; see release.yml.
+#
+# Separate jobs, so that code from newly released packages never runs with a
+# token that can write: `check` installs and tests them read-only and hands
+# over only the files it changed; `commit` (write) commits those; `report`
+# (issues only) raises an issue if either failed.
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: pins
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      release: ${{ steps.bump.outputs.release }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.14"
+          enable-cache: false
+
+      - name: Look for a newer Home Assistant
+        id: bump
+        run: echo "release=$(python3 scripts/bump.py)" >> "$GITHUB_OUTPUT"
+
+      - name: Test it
+        if: steps.bump.outputs.release != ''
+        run: |
+          set -o pipefail
+          scripts/check.sh 2>&1 | tee test.log
+
+      - name: Hand over the result
+        if: always() && steps.bump.outputs.release != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: handoff
+          path: |
+            pyproject.toml
+            uv.lock
+            test.log
+          if-no-files-found: ignore
+
+  commit:
+    needs: check
+    if: needs.check.outputs.release != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          name: handoff
+          path: handoff
+
+      - name: Commit the new pins
+        env:
+          RELEASE: ${{ needs.check.outputs.release }}
+        run: |
+          # Only the two files a bump may change are taken from the artifact,
+          # and pyproject.toml only if it differs by version numbers alone: a
+          # release builds from it, so it must not carry build configuration.
+          python3 scripts/check_bump.py pyproject.toml handoff/pyproject.toml
+          cp handoff/pyproject.toml handoff/uv.lock .
+          changed=$(git diff --name-only | sort | tr '\n' ' ')
+          [ "$changed" = "pyproject.toml uv.lock " ] || { echo "unexpected changes: $changed"; exit 1; }
+          grep -q "\"homeassistant==$RELEASE\"" pyproject.toml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "chore(deps): Home Assistant $RELEASE"
+          git push origin HEAD
+
+  report:
+    needs: [check, commit]
+    if: >-
+      always() && needs.check.outputs.release != '' &&
+      contains(needs.*.result, 'failure')
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: handoff
+          path: handoff
+
+      - name: Raise an issue
+        env:
+          RELEASE: ${{ needs.check.outputs.release }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Moving to Home Assistant $RELEASE failed"
+          existing=$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')
+          {
+            echo "Moving the harness to Home Assistant $RELEASE failed, so the pins are unchanged."
+            echo
+            echo "Run: $RUN_URL"
+            echo
+            echo "Last lines of the output:"
+            echo
+            echo '```'
+            tail -n 150 handoff/test.log 2>/dev/null || echo "(no test output: it failed before the tests ran, or in the commit step)"
+            echo '```'
+          } > issue.md
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body-file issue.md
+          else
+            gh issue create --title "$title" --body-file issue.md
+          fi

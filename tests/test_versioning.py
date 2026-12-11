@@ -1,7 +1,8 @@
-"""The harness is versioned exactly as the Home Assistant it targets."""
+"""The harness's own version, and moving its Home Assistant pins."""
 
 from __future__ import annotations
 
+from datetime import date
 import importlib.util
 from pathlib import Path
 import re
@@ -20,18 +21,36 @@ def _project() -> dict:
     return tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))["project"]
 
 
-def test_the_version_is_the_pinned_home_assistant_release() -> None:
-    project = _project()
+def test_both_release_pins_are_the_same_home_assistant() -> None:
     pins = {
         match.group(1): match.group(2)
-        for dep in project["dependencies"]
+        for dep in _project()["dependencies"]
         if (match := re.fullmatch(r"(homeassistant|pytest-homeassistant)==(.+)", dep))
     }
-    assert pins == {
-        "homeassistant": project["version"],
-        "pytest-homeassistant": project["version"],
-    }
-    assert bump.FINAL.fullmatch(project["version"])
+    assert set(pins) == {"homeassistant", "pytest-homeassistant"}
+    assert len(set(pins.values())) == 1
+
+
+_release_spec = importlib.util.spec_from_file_location(
+    "release", ROOT / "scripts" / "release.py"
+)
+assert _release_spec and _release_spec.loader
+release = importlib.util.module_from_spec(_release_spec)
+_release_spec.loader.exec_module(release)
+
+
+class TestRelease:
+    def test_a_months_first_release_is_patch_0(self) -> None:
+        assert release.next_version(["2026.11.3"], date(2026, 12, 11)) == "2026.12.0"
+
+    def test_the_patch_counts_up_as_a_number(self) -> None:
+        tags = ["2026.1.9", "2026.1.10", "2026.12.40", "v1"]
+        assert release.next_version(tags, date(2026, 1, 31)) == "2026.1.11"
+
+    def test_it_changes_only_the_version(self) -> None:
+        new = release.with_version(PYPROJECT.read_text(encoding="utf-8"), "2099.1.0")
+        assert tomllib.loads(new)["project"]["version"] == "2099.1.0"
+        assert check_bump.problems(PYPROJECT.read_text(encoding="utf-8"), new) == []
 
 
 class TestBump:
@@ -44,7 +63,8 @@ class TestBump:
     def test_it_moves_the_release_and_the_companions(self) -> None:
         pins = bump.requirement_pins("home-assistant-frontend==2\ngtts==3.0\n")
         text = bump.bump(self.TEXT, "2026.12.0", pins)
-        assert 'version = "2026.12.0"' in text
+        # The harness's own version is not Home Assistant's.
+        assert 'version = "2026.11.3"' in text
         assert '"homeassistant==2026.12.0"' in text
         assert '"pytest-homeassistant==2026.12.0"' in text
         assert '"home-assistant-frontend==2"' in text

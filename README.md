@@ -48,15 +48,19 @@ scoring.
 `pyproject.toml` pins Home Assistant and the companion packages its bundled
 components need. Move them together.
 
-The harness is versioned exactly as Home Assistant is: `2026.11.3` pins
-`homeassistant==2026.11.3` and `pytest-homeassistant==2026.11.3`. A workflow
-(`.github/workflows/release.yml`) checks every six hours for a release both
-packages have, moves the pins (and the companions they need, from that
-release's `requirements_all.txt`) with `scripts/bump.py`, runs the tests and,
-if they pass, commits, tags, releases it on GitHub and publishes it to PyPI.
-If they fail the workflow fails and nothing is released, so the harness can
-trail Home Assistant by a release or two until the failure is fixed. Pin
-`ha-harness==<version>` to match the Home Assistant you target.
+A workflow (`.github/workflows/bump.yml`) checks every six hours for a Home
+Assistant release that `pytest-homeassistant` has too, moves the pins (and the
+companions they need, from that release's `requirements_all.txt`) with
+`scripts/bump.py`, tests them and commits them to `main`. If that fails it
+raises an issue and leaves the pins alone.
+
+## Releases
+
+Releases are `YEAR.MONTH.PATCH` on the harness's own schedule, so the number
+says nothing about Home Assistant; each release's notes say which it is for.
+To make one, run the Release workflow (`gh workflow run release.yml`): it
+numbers the release, tests it, tags it, releases it on GitHub and publishes it
+to PyPI.
 
 ## Development
 

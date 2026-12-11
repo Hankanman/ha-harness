@@ -1,12 +1,12 @@
 """Check that a bumped ``pyproject.toml`` changed nothing but version numbers.
 
-The release workflow's ``check`` job runs newly released packages, then hands
-its ``pyproject.toml`` to the ``release`` job, which commits it and tags it for
-``build`` to build and publish. This runs in ``release``, from the repository's
-own copy, so that what the handoff may change is exactly what
-``scripts/bump.py`` changes: the project version and the version of a
-dependency pin (or its removal), and nothing else, such as the build backend
-or hatch's configuration.
+The bump and release workflows run installed packages in a job that cannot
+write, then hand its ``pyproject.toml`` to one that commits it, and what is
+committed is what gets built and published. This runs in the second job, from
+the repository's own copy, so that what the handoff may change is exactly what
+``scripts/bump.py`` and ``scripts/release.py`` change: the project version and
+the version of a dependency pin (or its removal), and nothing else, such as
+the build backend or hatch's configuration.
 
 Usage: ``python3 scripts/check_bump.py OLD NEW`` (two ``pyproject.toml`` paths).
 """
