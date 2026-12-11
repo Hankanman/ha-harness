@@ -1,0 +1,180 @@
+"""What every part of an instance shares: its directory and its notes."""
+
+from __future__ import annotations
+
+import contextlib
+from dataclasses import dataclass
+import json
+import os
+from pathlib import Path
+import socket
+from typing import Any
+
+from .. import plugins
+from ..client import Client
+from ..profiles import PROFILES, Profile, get_profile
+
+#: Marker file identifying a directory as a harness instance. ``destroy``
+#: refuses to touch a directory without it.
+MARKER = "harness.json"
+
+#: Default credentials for the throwaway owner account. The instance listens
+#: on localhost and is meant to be deleted, so these are fixed on purpose.
+DEFAULT_USERNAME = "dev"
+DEFAULT_PASSWORD = "devpassword"
+
+#: The directory the ``harness`` package is in, put on the path of the
+#: processes the harness starts so they import the same harness.
+HARNESS_ROOT = Path(__file__).resolve().parents[2]
+
+
+def child_environment() -> dict[str, str]:
+    """The environment for a process the harness starts.
+
+    Unbuffered, so its log keeps up, and with the harness importable
+    wherever it is started from.
+    """
+    path = os.pathsep.join(
+        part for part in (str(HARNESS_ROOT), os.environ.get("PYTHONPATH")) if part
+    )
+    return {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONPATH": path}
+
+
+class InstanceError(RuntimeError):
+    """The instance could not be built, started, or inspected."""
+
+
+def alive(pid: int) -> bool:
+    """Whether a process is running, reaping it first if it is our child.
+
+    An instance started by this same process (``verify``, ``upgrade``) is
+    our child, and a child that has exited stays a zombie until it is
+    waited on -- and ``kill(pid, 0)`` succeeds on a zombie. Without the
+    reap, ``stop`` waited out its whole timeout on a process that had
+    already exited. A pid that is not our child (an instance started by an
+    earlier invocation) raises ``ChildProcessError`` and falls through to
+    the signal probe.
+
+    Args:
+        pid: Process id to check.
+
+    Returns:
+        True if the process exists and has not exited.
+    """
+    with contextlib.suppress(ChildProcessError):
+        reaped, _status = os.waitpid(pid, os.WNOHANG)
+        if reaped:
+            return False
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
+
+
+def free_port() -> int:
+    """Pick a free TCP port on localhost.
+
+    Returns:
+        A port number that was free a moment ago.
+    """
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+@dataclass(slots=True)
+class Record:
+    """A harness instance on disk, and the notes kept about it.
+
+    Attributes:
+        path: The instance's configuration directory.
+        meta: Contents of the marker file.
+    """
+
+    path: Path
+    meta: dict[str, Any]
+
+    def save(self) -> None:
+        """Write the marker file back to disk."""
+        (self.path / MARKER).write_text(
+            json.dumps(self.meta, indent=2), encoding="utf-8"
+        )
+
+    # -- integrations ---------------------------------------------------
+
+    @property
+    def integrations(self) -> dict[str, dict[str, Any]]:
+        """Each installed integration's notes, by plugin name."""
+        return dict(self.meta.get("integrations") or {})
+
+    def integration(self, name: str) -> dict[str, Any]:
+        """One installed integration's notes.
+
+        Raises:
+            InstanceError: If it isn't installed.
+        """
+        try:
+            return self.integrations[name]
+        except KeyError:
+            raise InstanceError(f"{self.path} has no {name} installed") from None
+
+    # -- properties -----------------------------------------------------
+
+    @property
+    def profile(self) -> Profile:
+        """The profile the instance was built from.
+
+        Raises:
+            InstanceError: If it is plain Home Assistant, built from none.
+        """
+        if self.meta["profile"] is None:
+            raise InstanceError(
+                f"{self.path} has no house; build one with --profile to use this"
+            )
+        if self.meta["profile"] not in PROFILES:
+            plugins.register_profiles(plugins.available(Path.cwd()))
+        return get_profile(self.meta["profile"])
+
+    @property
+    def port(self) -> int:
+        """The port the instance listens on."""
+        return int(self.meta["port"])
+
+    @property
+    def base_url(self) -> str:
+        """The instance's HTTP root."""
+        return f"http://127.0.0.1:{self.port}"
+
+    @property
+    def log_path(self) -> Path:
+        """Where the launcher's own output is written."""
+        return self.path / "harness.log"
+
+    def client(self) -> Client:
+        """A client bound to this instance, carrying its saved token.
+
+        Returns:
+            The client.
+        """
+        return Client(
+            base_url=self.base_url,
+            token=self.meta.get("token"),
+            refresh_token=self.meta.get("refresh_token"),
+        )
+
+    def log_tail(self, lines: int = 25) -> str:
+        """The tail of the instance's Home Assistant log.
+
+        Args:
+            lines: How many lines to return.
+
+        Returns:
+            The last lines of the log, or a note if there is none yet.
+        """
+        for candidate in (self.path / "home-assistant.log", self.log_path):
+            if candidate.is_file():
+                content = candidate.read_text(encoding="utf-8", errors="replace")
+                if tail := content.splitlines()[-lines:]:
+                    return "\n".join(tail)
+        return "(no log output yet)"

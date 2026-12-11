@@ -1,0 +1,136 @@
+"""The steps of building a new instance's directory."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass, field, replace
+from typing import Any
+
+from .. import history, mock_config, plugins, sources, storage
+from ..plugins import BuildContext, LocalIntegration, Plugin, PluginError
+from ..sources import Source
+from .base import InstanceError
+
+Integrations = Sequence[tuple[Plugin, Source]]
+
+
+@dataclass(slots=True)
+class Setup:
+    """What the parts and integrations asked to have in the instance.
+
+    Attributes:
+        installed: Each integration's notes for ``harness.json``, by name.
+        contexts: What each integration was told, for its later hooks.
+        entries: Config entries to seed.
+        sections: Sections to add to ``configuration.yaml``.
+    """
+
+    installed: dict[str, dict[str, Any]] = field(default_factory=dict)
+    contexts: dict[str, BuildContext] = field(default_factory=dict)
+    entries: list[dict[str, Any]] = field(default_factory=list)
+    sections: dict[str, Any] = field(default_factory=dict)
+
+
+def parts_for(
+    profile_name: str | None, integrations: Integrations
+) -> tuple[list[Plugin], Integrations]:
+    """The harness's parts to build with, and the integrations to install."""
+    wanted = ["household"] if profile_name is not None else []
+    for plugin, _source in integrations:
+        wanted += [plugin.name, *plugin.requires]
+    return plugins.parts(wanted), [(p, s) for p, s in integrations if not p.part]
+
+
+def configure(
+    base: BuildContext, builtins: Sequence[Plugin], integrations: Integrations
+) -> Setup:
+    """Install each integration and have everything describe what it needs.
+
+    Raises:
+        InstanceError: If an integration can't be installed or set up.
+    """
+    setup = Setup()
+    for builtin in builtins:
+        configured = builtin.configure(base)
+        setup.entries.extend(configured.entries)
+        setup.sections.update(configured.config)
+    try:
+        for plugin, source in integrations:
+            if plugin.name in setup.installed:
+                raise InstanceError(f"{plugin.name} is installed twice")
+            version = sources.install(
+                source, plugin.domain, base.config_dir, plugin.release_asset
+            )
+            context = replace(base, code_dir=base.code_dir / plugin.domain)
+            configured = plugin.configure(context)
+            setup.entries.extend(configured.entries)
+            setup.sections.update(configured.config)
+            setup.contexts[plugin.name] = context
+            setup.installed[plugin.name] = {
+                "domain": plugin.domain,
+                "asset": plugin.release_asset,
+                "source": source.to_meta(),
+                "version": version,
+                "local": isinstance(plugin, LocalIntegration),
+                **configured.meta,
+            }
+    except PluginError as err:
+        raise InstanceError(str(err)) from err
+    return setup
+
+
+def write_configuration(
+    base: BuildContext, setup: Setup, *, port: int, frontend: bool
+) -> None:
+    """Write ``configuration.yaml`` and the storage seeded before first start."""
+    (base.config_dir / "configuration.yaml").write_text(
+        mock_config.render(
+            base.profile,
+            time_zone=base.time_zone,
+            frontend=frontend,
+            port=port,
+            history_days=base.days,
+            domains=[item["domain"] for item in setup.installed.values()],
+            sections=setup.sections,
+        ),
+        encoding="utf-8",
+    )
+    storage.write_http_config(base.config_dir, port)
+    storage.write_config_entries(base.config_dir, setup.entries)
+
+
+def seed_database(
+    base: BuildContext, setup: Setup, integrations: Integrations
+) -> dict[str, int]:
+    """Write generated history straight into the integrations' own stores.
+
+    Returns:
+        Rows written per table.
+
+    Raises:
+        InstanceError: If none of those installed has a store to take it.
+    """
+    assert base.profile is not None
+    histories = history.generate(
+        base.profile,
+        days=base.days,
+        time_zone=base.time_zone,
+        seed=base.seed,
+        end=base.until,
+    )
+    counts: dict[str, int] = {}
+    seeded = False
+    for plugin, _source in integrations:
+        rows = plugin.seed_history(
+            setup.contexts[plugin.name], histories, setup.installed[plugin.name]
+        )
+        if rows is not None:
+            seeded = True
+            counts.update(rows)
+    if not seeded:
+        raise InstanceError(
+            "--seed-db writes history into an integration's own store, "
+            "and none of those installed can take it; drop --seed-db to "
+            "live the history through Home Assistant"
+        )
+    return counts
