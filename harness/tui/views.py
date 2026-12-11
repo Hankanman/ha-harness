@@ -93,6 +93,9 @@ class Views(App[None]):
 
     def refresh_instances(self) -> None:
         """Re-read the instances on disk and update the list in place."""
+        # Timers outlive the widgets while the app closes.
+        if not self.is_running:
+            return
         rows = {row.name: row for row in model.discover(self.root)}
         self.rows = rows
         table = self.query_one("#instances", DataTable)
@@ -170,6 +173,9 @@ class Views(App[None]):
 
     def follow_logs(self) -> None:
         """Show what the visible log tab's file has gained."""
+        # Timers outlive the widgets while the app closes.
+        if not self.is_running:
+            return
         row = self.row
         tab = self.active_tab
         if tab == "log":
@@ -197,6 +203,9 @@ class Views(App[None]):
 
     def refresh_entities(self) -> None:
         """Fetch the highlighted instance's entity states, if it is running."""
+        # Timers outlive the widgets while the app closes.
+        if not self.is_running:
+            return
         row = self.row
         if self.active_tab != "entities":
             return
