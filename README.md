@@ -64,6 +64,7 @@ trail Home Assistant by a release or two until the failure is fixed. Pin
 scripts/setup.sh        # once, on a fresh clone
 uv run pytest
 uv run ruff check .
+uv run basedpyright     # only findings not in .basedpyright/baseline.json fail
 ```
 
 `harness/` must never import a specific integration; a test enforces it.

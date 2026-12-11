@@ -59,7 +59,7 @@ Issues = "https://github.com/Hankanman/ha-harness/issues"
 harness = "harness.cli:main"
 
 [dependency-groups]
-dev = ["pytest-cov", "ruff==0.15.2"]
+dev = ["basedpyright==1.40.2", "pytest-cov", "ruff==0.15.2"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["harness"]
@@ -69,6 +69,28 @@ testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 addopts = "-p no:respx"
+
+[tool.basedpyright]
+# Type checking for the harness (the tests are not checked), as Area Occupancy
+# Detection does it. Existing findings are recorded in
+# .basedpyright/baseline.json, so only new ones fail; shrink it with
+# ``uv run basedpyright --writebaseline`` after fixing some.
+include = ["harness"]
+venvPath = "."
+venv = ".venv"
+typeCheckingMode = "recommended"
+# Home Assistant's own APIs are typed with ``Any``, so flagging every use of it
+# only adds noise.
+reportAny = false
+reportExplicitAny = false
+# Home Assistant declares entity properties as ``cached_property``; a plain
+# ``@property`` is the documented way to implement them.
+reportIncompatibleVariableOverride = false
+reportUninitializedInstanceVariable = false
+# Cycles that only exist for type checking (``TYPE_CHECKING`` imports).
+reportImportCycles = false
+# Style, which ruff already covers.
+reportImplicitStringConcatenation = false
 
 [tool.ruff]
 target-version = "py314"
