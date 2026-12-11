@@ -45,7 +45,7 @@ jobs:
         run: scripts/check.sh
 
       - name: Hand over the result
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: handoff
           path: |
@@ -59,7 +59,7 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: handoff
           path: handoff
@@ -109,7 +109,7 @@ jobs:
           uv build
           [ "$(ls dist | sort | tr '\n' ' ')" = "ha_harness-$VERSION-py3-none-any.whl ha_harness-$VERSION.tar.gz " ] \
             || { echo "unexpected build output:"; ls dist; exit 1; }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: dist
           path: dist/
@@ -123,7 +123,7 @@ jobs:
     permissions:
       id-token: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: dist
           path: dist
@@ -135,7 +135,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: dist
           path: dist

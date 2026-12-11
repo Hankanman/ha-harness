@@ -47,7 +47,7 @@ jobs:
 
       - name: Hand over the result
         if: always() && steps.bump.outputs.release != ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: handoff
           path: |
@@ -64,7 +64,7 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: handoff
           path: handoff
@@ -95,7 +95,7 @@ jobs:
     permissions:
       issues: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         continue-on-error: true
         with:
           name: handoff
