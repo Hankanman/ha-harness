@@ -33,10 +33,10 @@ from zoneinfo import ZoneInfo
 from astral import LocationInfo
 from astral.sun import elevation
 
-from .timeline import LATITUDE, LONGITUDE
+from ..timeline import LATITUDE, LONGITUDE
 
 if TYPE_CHECKING:
-    from .history import AreaHistory
+    from .model import AreaHistory
 
 #: How often the room is stepped, and how often a sensor reports.
 STEP = timedelta(minutes=1)
@@ -120,8 +120,8 @@ def _sensor_spans(
     history: AreaHistory, channel: str, states: frozenset[str] | None = None
 ) -> list[tuple[datetime, datetime]] | None:
     """When an already generated sensor in the area was active (or in ``states``)."""
-    from .history import run_states  # noqa: PLC0415 -- history imports this
-    from .profiles import CHANNELS  # noqa: PLC0415
+    from ..profiles import CHANNELS  # noqa: PLC0415
+    from .build import run_states  # noqa: PLC0415 -- history imports this
 
     sensor = next((s for s in history.sensors if s.channel == channel), None)
     if sensor is None:
@@ -283,7 +283,7 @@ def illuminance(
 
 def household_presence(history: AreaHistory) -> Callable[[datetime], tuple[int, int]]:
     """Head counts in the area over time (a forward-only lookup)."""
-    from .history import _presence_at  # noqa: PLC0415 -- history imports this
+    from .signals import _presence_at  # noqa: PLC0415 -- history imports this
 
     return _presence_at(history.presence)
 

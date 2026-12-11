@@ -300,7 +300,7 @@ would:
   2.5 W on standby, reported as it changes.
 - **Wi-Fi clients** count the phones within reach of an access point (one
   downstairs, one in the loft).
-- **The environment** is physics, a minute at a time (`harness/environment.py`):
+- **The environment** is physics, a minute at a time (`harness/history/environment.py`):
   CO2 breathed into the room's volume and cleared by air changes (a shut
   bedroom with two sleepers passes 2000 ppm), temperature led by the heating
   schedule and the weather, humidity spiking with a shower and decaying over
