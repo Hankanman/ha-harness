@@ -21,7 +21,7 @@ without one gives each area its own routine chain, the original model.
 
 from __future__ import annotations
 
-from .catalogue import (
+from .house import (
     APPLIANCE_DISHWASHER,
     APPLIANCE_DRYER,
     APPLIANCE_HOB,
@@ -73,7 +73,7 @@ from .catalogue import (
     in_bed_awake,
     with_area,
 )
-from .houses import PROFILES
+from .house.families import PROFILES
 
 __all__ = [
     "APPLIANCE_DISHWASHER",

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ..catalogue import Profile
+from .. import Profile
 from . import couple, family
 from .couple import COUPLE
 from .family import FAMILY

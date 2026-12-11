@@ -1,0 +1,177 @@
+"""The commands every harness has."""
+
+from __future__ import annotations
+
+import argparse
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+import socket
+import sys
+
+from .. import backfill, plugins, snapshots, sources, storage
+from ..instance import Instance, free_port
+from .arguments import instance_path, project
+from .output import BOLD, GREEN, PROG, colour
+from .running import build, start
+
+
+def cmd_new(args: argparse.Namespace) -> int:
+    """Create an instance and, unless told not to, start it."""
+    instance = build(args, args.available)
+    if args.no_start:
+        print(f"\nstart it with: {PROG} start --dir {instance.path}")
+        return 0
+    return start(instance, follow=not args.detach, simulating=not args.no_simulate)
+
+
+def cmd_start(args: argparse.Namespace) -> int:
+    """Start an existing instance."""
+    instance = Instance.load(instance_path(args))
+    return start(instance, follow=not args.detach, simulating=not args.no_simulate)
+
+
+def cmd_stop(args: argparse.Namespace) -> int:
+    """Stop a running instance."""
+    instance = Instance.load(instance_path(args))
+    instance.stop()
+    print(f"stopped {instance.path}")
+    return 0
+
+
+def cmd_destroy(args: argparse.Namespace) -> int:
+    """Stop and delete an instance."""
+    instance = Instance.load(instance_path(args))
+    path = instance.path
+    instance.destroy()
+    print(f"destroyed {path}")
+    return 0
+
+
+def _port_free(port: int) -> bool:
+    """Whether a localhost port can be listened on now."""
+    with socket.socket() as sock:
+        try:
+            sock.bind(("127.0.0.1", port))
+        except OSError:
+            return False
+    return True
+
+
+def cmd_snapshot(args: argparse.Namespace) -> int:
+    """Snapshot an instance, stopping it for the copy if it is running."""
+    instance = Instance.load(instance_path(args))
+    was_running = instance.is_running()
+    was_simulating = instance.simulator_running()
+    if was_running:
+        print(f"stopping {instance.path} for the snapshot ...")
+        instance.stop()
+    label = args.label or instance.path.name
+    # A running instance is started again whatever happens to the copy (a
+    # full disk, say), simulating if it was; the copy's own error still
+    # carries on.
+    try:
+        snapshot = snapshots.create(instance, label)
+    finally:
+        if was_running:
+            start(instance, follow=False, simulating=was_simulating)
+    size = snapshot.path.stat().st_size / 1e6
+    until = snapshot.lived_until
+    print(f"{colour('saved', GREEN)} {snapshot.path} ({size:.0f} MB)")
+    if until:
+        print(f"  lived until   {until.astimezone():%a %d %b %Y %H:%M}")
+    print(f"  restore with: {PROG} restore {label} --name <instance>")
+    return 0
+
+
+def cmd_snapshots(_args: argparse.Namespace) -> int:
+    """List the snapshots."""
+    found = snapshots.all_snapshots()
+    if not found:
+        print(f"no snapshots in {snapshots.SNAPSHOT_DIR}")
+        return 0
+    for snapshot in found:
+        until = snapshot.lived_until
+        manifest = snapshot.manifest
+        lived = (
+            f"lived until {until.astimezone():%a %d %b %H:%M}"
+            if until
+            else "no recorder history"
+        )
+        print(
+            f"{snapshot.label:20s} {manifest.get('profile') or '?':10s} {lived}  "
+            f"{snapshot.path.stat().st_size / 1e6:6.0f} MB  "
+            f"from {manifest.get('source')} at {manifest.get('commit')}"
+        )
+    return 0
+
+
+def cmd_restore(args: argparse.Namespace) -> int:
+    """Restore a snapshot, backfill the time since it last lived, and start it."""
+    try:
+        snapshot = snapshots.find(args.snapshot)
+        path = instance_path(args)
+        instance = snapshots.unpack(snapshot, path, force=args.force)
+    except snapshots.SnapshotError as err:
+        print(err, file=sys.stderr)
+        return 1
+    print(f"{colour('restored', GREEN)} {snapshot.label} into {path}")
+
+    port = args.port if args.port is not None else instance.port
+    if not port or not _port_free(port):
+        port = free_port()
+    if port != instance.port:
+        storage.write_http_config(path, port)
+        instance.meta["port"] = port
+        instance.save()
+        print(f"  port          {port} (the snapshot's was taken)")
+
+    until = snapshot.lived_until
+    if until is not None and not args.no_catch_up:
+        gap = datetime.now(UTC) - until
+        if gap > timedelta(minutes=1):
+            print(f"  catching up   {gap} since it last lived")
+            backfill.run(path, days=0, seed=datetime.now(UTC).isoformat(), since=until)
+    if args.no_start:
+        print(f"\nstart it with: {PROG} start --dir {path}")
+        return 0
+    return start(instance, follow=not args.detach, simulating=not args.no_simulate)
+
+
+def cmd_info(args: argparse.Namespace) -> int:
+    """Print what an instance is and whether it is running."""
+    instance = Instance.load(instance_path(args))
+    running = instance.is_running()
+    print(f"{colour(str(instance.path), BOLD)}")
+    print(f"  state         {'running' if running else 'stopped'}")
+    print(f"  url           {instance.base_url}")
+    for key in ("profile", "days", "seed", "time_zone"):
+        print(f"  {key:13s} {instance.meta[key]}")
+    for name, notes in instance.integrations.items():
+        source = sources.Source.from_meta(notes["source"]).describe()
+        print(f"  {name:13s} {notes.get('version')} ({source})")
+    if rows := instance.meta.get("rows"):
+        for table, count in rows.items():
+            if count:
+                print(f"  {table:13s} {count} rows")
+    return 0
+
+
+def cmd_plugins(args: argparse.Namespace) -> int:
+    """List the plugins and where each finds its integration."""
+    defaults = plugins.default_integrations(project())
+    for name, plugin in sorted(args.available.items()):
+        marker = (
+            " (default)" if name in {plugins.split_spec(s)[0] for s in defaults} else ""
+        )
+        local = plugin.local_path(project())
+        print(f"{colour(name, BOLD)}{marker}  {plugin.title} ({plugin.domain})")
+        print(f"  local         {local or 'no checkout here'}")
+        print(f"  releases      {plugin.github or 'none'}")
+    return 0
+
+
+def cmd_tui(args: argparse.Namespace) -> int:
+    """Open the terminal UI."""
+    from .. import tui  # noqa: PLC0415 - Textual is slow to import
+
+    return tui.run(Path(args.root) if args.root else None)

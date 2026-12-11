@@ -4,17 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from ..catalogue import (
-    APPLIANCE_DISHWASHER,
-    APPLIANCE_KETTLE,
-    APPLIANCE_OVEN,
-    APPLIANCE_SCREEN,
-    Profile,
-    Room,
-    in_bed_awake,
-    with_area,
-)
-from ..household import (
+from ...household import (
     BATHROOM,
     CLEANER,
     DOG,
@@ -36,7 +26,17 @@ from ..household import (
     Household,
     Person,
 )
-from ..timeline import ELSEWHERE, SLEEP_BINARY
+from ...timeline import ELSEWHERE, SLEEP_BINARY
+from .. import (
+    APPLIANCE_DISHWASHER,
+    APPLIANCE_KETTLE,
+    APPLIANCE_OVEN,
+    APPLIANCE_SCREEN,
+    Profile,
+    Room,
+    in_bed_awake,
+    with_area,
+)
 
 COUPLE = Household(
     name="a nurse on rotating day and night shifts, a partner working from home, and a dog",

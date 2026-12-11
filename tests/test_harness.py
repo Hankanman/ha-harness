@@ -724,7 +724,7 @@ class TestSnapshots:
         monkeypatch.setattr(instance_module.Instance, "is_running", lambda _self: True)
         monkeypatch.setattr(instance_module.Instance, "stop", lambda _self: None)
         monkeypatch.setattr(
-            harness_cli,
+            harness_cli.commands,
             "start",
             lambda inst, **_kwargs: started.append(inst.path) or 0,
         )

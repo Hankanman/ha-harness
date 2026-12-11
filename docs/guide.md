@@ -219,7 +219,7 @@ adds it in all three places.
 | `couple-pads` | `couple` with the same pair of pads. The bedroom has a PIR and no mmWave, so only the pad sees a sleeper, and the nurse's night shifts leave the other side to sleep alone. |
 
 Each household's people, rooms and profiles are in one file under
-`harness/houses/`; what they are made of is in `harness/catalogue.py`, and
+`harness/house/families/`; what they are made of is in `harness/house/`, and
 `harness.profiles` offers both. A room is a `Room`, fitted with sensors by
 `Room.fitted`. Adding a profile is a `Profile` entry in a household's
 `PROFILES`; adding a sensor class is a `ChannelSpec` in `CHANNELS`; a
@@ -229,7 +229,7 @@ live in their own profile so `house` stays a clean baseline.
 ### The household
 
 `house`, `showcase` and `family` are lived in by a family of five
-(`harness/houses/family.py`): two working parents, a five-year-old at primary
+(`harness/house/families/family.py`): two working parents, a five-year-old at primary
 school, an eleven-year-old at secondary school, and a nineteen-year-old at
 university with a part-time job. The harness models the people, not the rooms:
 

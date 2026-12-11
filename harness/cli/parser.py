@@ -1,0 +1,187 @@
+"""Putting the command line together, and running it."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+
+from .. import plugins
+from ..instance import InstanceError
+from ..plugins import Plugin, PluginError
+from .arguments import (
+    _add_simulate_argument,
+    add_build_arguments,
+    add_target_arguments,
+    project,
+)
+from .commands import (
+    cmd_destroy,
+    cmd_info,
+    cmd_new,
+    cmd_plugins,
+    cmd_restore,
+    cmd_snapshot,
+    cmd_snapshots,
+    cmd_start,
+    cmd_stop,
+    cmd_tui,
+)
+from .output import PROG, RED, colour
+
+
+def build_parser(available: dict[str, Plugin] | None = None) -> argparse.ArgumentParser:
+    """Build the argument parser.
+
+    Args:
+        available: The plugins, loaded from the project when omitted.
+
+    Returns:
+        The configured parser.
+    """
+    if available is None:
+        available = plugins.available(project())
+    plugins.register_profiles(available)
+    parser = argparse.ArgumentParser(
+        prog=PROG,
+        description=(
+            "Build, run and score throwaway Home Assistant instances: a house "
+            "lived in by a family, its history lived through Home Assistant, "
+            "and whatever integration you are building watching it."
+        ),
+    )
+    parser.set_defaults(available=available)
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    commands: dict[str, argparse.ArgumentParser] = {}
+
+    new = subparsers.add_parser("new", help="create an instance and start it")
+    add_target_arguments(new)
+    add_build_arguments(new, available)
+    new.add_argument(
+        "--no-start", action="store_true", help="create it but do not start"
+    )
+    new.add_argument(
+        "--detach", action="store_true", help="leave it running in the background"
+    )
+    new.add_argument(
+        "--seed-db",
+        action="store_true",
+        help=(
+            "write the history straight into the integration's own store "
+            "(fast, if its plugin can) instead of living it through Home "
+            "Assistant (the default, minutes)"
+        ),
+    )
+    _add_simulate_argument(new)
+    new.set_defaults(func=cmd_new)
+    commands["new"] = new
+
+    start_parser = subparsers.add_parser("start", help="start an existing instance")
+    add_target_arguments(start_parser)
+    start_parser.add_argument(
+        "--detach", action="store_true", help="leave it running in the background"
+    )
+    _add_simulate_argument(start_parser)
+    start_parser.set_defaults(func=cmd_start)
+    commands["start"] = start_parser
+
+    stop = subparsers.add_parser("stop", help="stop a running instance")
+    add_target_arguments(stop)
+    stop.set_defaults(func=cmd_stop)
+
+    destroy = subparsers.add_parser("destroy", help="stop and delete an instance")
+    add_target_arguments(destroy)
+    destroy.set_defaults(func=cmd_destroy)
+
+    snap = subparsers.add_parser(
+        "snapshot",
+        help="save an instance's lived history to instances/snapshots/ "
+        "(stops it for the copy, then starts it again)",
+    )
+    add_target_arguments(snap)
+    snap.add_argument(
+        "--label", default=None, help="the snapshot's name (default: the instance's)"
+    )
+    snap.set_defaults(func=cmd_snapshot)
+
+    snaps = subparsers.add_parser("snapshots", help="list the saved snapshots")
+    snaps.set_defaults(func=cmd_snapshots)
+
+    restore = subparsers.add_parser(
+        "restore",
+        help="restore a snapshot, backfill the time since it last lived, and start it",
+    )
+    restore.add_argument("snapshot", help="snapshot label, or path to its archive")
+    add_target_arguments(restore)
+    restore.add_argument(
+        "--force", action="store_true", help="replace an existing instance"
+    )
+    restore.add_argument(
+        "--port",
+        type=int,
+        default=None,
+        help="port to listen on (default: the snapshot's, or a free one if taken)",
+    )
+    restore.add_argument(
+        "--no-catch-up",
+        action="store_true",
+        help="start from the snapshot as it was, without backfilling the gap",
+    )
+    restore.add_argument(
+        "--no-start", action="store_true", help="restore it but do not start"
+    )
+    restore.add_argument(
+        "--detach", action="store_true", help="leave it running in the background"
+    )
+    _add_simulate_argument(restore)
+    restore.set_defaults(func=cmd_restore)
+
+    info = subparsers.add_parser("info", help="describe an instance")
+    add_target_arguments(info)
+    info.set_defaults(func=cmd_info)
+
+    tui_parser = subparsers.add_parser(
+        "tui", help="open the terminal UI: build, run, watch and score instances"
+    )
+    tui_parser.add_argument(
+        "--root",
+        default=None,
+        help="directory instances live in (default: ./instances)",
+    )
+    tui_parser.set_defaults(func=cmd_tui)
+
+    plugin_list = subparsers.add_parser(
+        "plugins", help="list the integrations the harness can set up"
+    )
+    plugin_list.set_defaults(func=cmd_plugins)
+
+    # The harness's own parts have commands too, whatever else is on offer.
+    own = {part.name: part for part in plugins.parts(["household"])}
+    for plugin in {**own, **available}.values():
+        plugin.add_commands(subparsers, available)
+    # The household's ``score`` takes other plugins' options too.
+    if "score" in subparsers.choices:
+        commands["score"] = subparsers.choices["score"]
+    for plugin in available.values():
+        for name, command in commands.items():
+            plugin.add_command_arguments(name, command)
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Run the CLI.
+
+    Args:
+        argv: Argument list, defaulting to ``sys.argv``.
+
+    Returns:
+        Process exit code.
+    """
+    try:
+        args = build_parser().parse_args(argv)
+        return int(args.func(args))
+    except (InstanceError, PluginError) as err:
+        print(f"{colour('error', RED)}: {err}", file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
+        return 130

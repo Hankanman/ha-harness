@@ -6,8 +6,8 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 from harness import household
+from harness.house.families import COUPLE
 from harness.household import DOG, LIVING_KITCHEN, Person
-from harness.houses import COUPLE
 
 START = datetime(2026, 11, 9, tzinfo=UTC)
 WINDOW = {

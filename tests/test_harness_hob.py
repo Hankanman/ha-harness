@@ -9,7 +9,8 @@ from pathlib import Path
 from helpers import generate, hours, on, overlap
 import pytest
 
-from harness import history, household, houses, score, simulate
+from harness import history, household, score, simulate
+from harness.house import families as houses
 from harness.profiles import APPLIANCE_HOB, PROFILES, area_entities
 
 START = datetime(2026, 3, 2, tzinfo=UTC)

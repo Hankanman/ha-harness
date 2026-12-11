@@ -4,7 +4,23 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from ..catalogue import (
+from ...household import (
+    CLEANER,
+    GUEST,
+    INFANT,
+    INFANT_FRIEND,
+    OFFICE_PARENT,
+    PARENTS_BEDROOM,
+    PET,
+    SCHOOL_RUN_PARENT,
+    SECONDARY,
+    SECONDARY_FRIEND,
+    STUDENT,
+    Household,
+    Person,
+)
+from ...timeline import SLEEP_BINARY, SLEEP_CONFIDENCE
+from .. import (
     APPLIANCE_DISHWASHER,
     APPLIANCE_DRYER,
     APPLIANCE_HOB,
@@ -28,22 +44,6 @@ from ..catalogue import (
     in_bed_awake,
     with_area,
 )
-from ..household import (
-    CLEANER,
-    GUEST,
-    INFANT,
-    INFANT_FRIEND,
-    OFFICE_PARENT,
-    PARENTS_BEDROOM,
-    PET,
-    SCHOOL_RUN_PARENT,
-    SECONDARY,
-    SECONDARY_FRIEND,
-    STUDENT,
-    Household,
-    Person,
-)
-from ..timeline import SLEEP_BINARY, SLEEP_CONFIDENCE
 
 # Both sleep sensor kinds the integration reads, and one person without a
 # phone, whose person entity is "unknown" (sleep is then trusted alone).

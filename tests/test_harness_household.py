@@ -22,14 +22,14 @@ import yaml
 from harness import (
     history,
     household,
-    houses,
     mock_config,
     simulate,
     storage,
     timeline as contract,
 )
+from harness.house import families as houses
+from harness.house.families import FAMILY
 from harness.household import OUT, Segment
-from harness.houses import FAMILY
 from harness.plugins import aod
 from harness.plugins.aod import (
     CONF_AWAY_MODE_ENTITY,
