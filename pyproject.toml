@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 name = "ha-harness"
 # Exactly the Home Assistant release the pins below are (as pytest-homeassistant
 # does). The release workflow moves them all together; see scripts/bump.py.
-version = "2026.12.1"
+version = "2026.12.2"
 description = "Throwaway Home Assistant instances with a lived-in house, for integration developers"
 readme = "README.md"
 license = "MIT"
@@ -23,7 +23,7 @@ dependencies = [
   # The Home Assistant pins move together: take the companions from that
   # release's package_constraints.txt and component manifests. Instances boot
   # with --skip-pip, so everything they load has to be installed here.
-  "homeassistant==2026.12.1",
+  "homeassistant==2026.12.2",
   "home-assistant-frontend==20261125.5",
   "rf-protocols==4.3.0",
   "infrared-protocols==10.9.0",
@@ -45,7 +45,7 @@ dependencies = [
   "pymicro-vad==1.0.1",
   "pyspeex-noise==1.0.2",
   "PyTurboJPEG",
-  "pytest-homeassistant==2026.12.1",
+  "pytest-homeassistant==2026.12.2",
   # Backfill replays history on a fast clock.
   "freezegun>=1.5.5",
 ]
