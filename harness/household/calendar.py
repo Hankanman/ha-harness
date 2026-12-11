@@ -6,6 +6,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, timedelta
 import random
+from typing import NamedTuple
 
 from ..timeline import (  # noqa: F401
     ELSEWHERE,
@@ -153,6 +154,66 @@ def _student_nights(seed: int | str, day: date) -> tuple[bool, bool]:
     return out, stays
 
 
+def _student_shift(
+    rng: random.Random, weekday: int, uni: bool
+) -> tuple[float, float] | None:
+    """The hours of the student's paid shift, if they have one."""
+    if weekday == 4 and rng.random() < 0.6:
+        return (16.5, 22.25)
+    if weekday == 5 and rng.random() < 0.75:
+        return (8.75, 17.25)
+    if weekday == 6 and rng.random() < 0.25:
+        return (9.75, 16.25)
+    if not uni and weekday in (1, 3) and rng.random() < 0.6:
+        return (9.5, 16.0)
+    return None
+
+
+class _Visitors(NamedTuple):
+    """Who comes to the house, or who the secondary pupil sees."""
+
+    cleaner: tuple[float, float] | None
+    grandparents: tuple[float, float] | None
+    secondary_social: str | None
+    infant_friend: float | None
+
+
+def _visitors(
+    seed: int | str,
+    day: date,
+    *,
+    at_home: bool,
+    school_day: bool,
+    bank_holiday: bool,
+) -> _Visitors:
+    """Decide the day's visitors, from a stream of their own."""
+    weekday = day.weekday()
+    # Visitors, decided after everything above so adding them didn't
+    # reshuffle the family's own days.
+    visits = random.Random(f"{seed}:visits:{day.isoformat()}")
+    cleaner = (
+        (10.0 + _g(visits, 10), 12.5 + _g(visits, 15))
+        if weekday == 3 and not bank_holiday and visits.random() < 0.9
+        else None
+    )
+    grandparents = (
+        (12.5 + _g(visits, 15), 16.5 + _g(visits, 30))
+        if weekday == 6 and at_home and visits.random() < 0.3
+        else None
+    )
+    secondary_social = None
+    if weekday == 5 and at_home:
+        roll = visits.random()
+        secondary_social = "away" if roll < 0.3 else "host" if roll < 0.55 else None
+    # Comes home from school with the infant (arriving at ``infant_home``).
+    infant_friend = (
+        17.5 + _g(visits, 10)
+        if weekday == 4 and school_day and visits.random() < 0.25
+        else None
+    )
+    return _Visitors(cleaner, grandparents, secondary_social, infant_friend)
+
+
 def day_context(seed: int | str, day: date) -> DayContext:
     """Decide what the household does together on one day."""
     rng = random.Random(f"{seed}:day:{day.isoformat()}")
@@ -176,16 +237,9 @@ def day_context(seed: int | str, day: date) -> DayContext:
     if trip in ("away", "return") and student_comes:
         stayed_before = False
 
-    shift: tuple[float, float] | None = None
-    if not student_on_trip and not bank_holiday:
-        if weekday == 4 and rng.random() < 0.6:
-            shift = (16.5, 22.25)
-        elif weekday == 5 and rng.random() < 0.75:
-            shift = (8.75, 17.25)
-        elif weekday == 6 and rng.random() < 0.25:
-            shift = (9.75, 16.25)
-        elif not uni and weekday in (1, 3) and rng.random() < 0.6:
-            shift = (9.5, 16.0)
+    shift = (
+        None if student_on_trip or bank_holiday else _student_shift(rng, weekday, uni)
+    )
 
     outing: tuple[float, float] | None = None
     joins = False
@@ -215,32 +269,13 @@ def day_context(seed: int | str, day: date) -> DayContext:
         and rng.random() < 0.2
     )
 
-    # Visitors, decided after everything above so adding them didn't
-    # reshuffle the family's own days.
-    visits = random.Random(f"{seed}:visits:{day.isoformat()}")
-    cleaner = (
-        (10.0 + _g(visits, 10), 12.5 + _g(visits, 15))
-        if weekday == 3 and not bank_holiday and visits.random() < 0.9
-        else None
-    )
-    grandparents = (
-        (12.5 + _g(visits, 15), 16.5 + _g(visits, 30))
-        if weekday == 6 and trip is None and outing is None and visits.random() < 0.3
-        else None
-    )
-    secondary_social = None
-    if weekday == 5 and trip is None and outing is None:
-        roll = visits.random()
-        secondary_social = "away" if roll < 0.3 else "host" if roll < 0.55 else None
-    # Comes home from school with the infant (arriving at ``infant_home``).
-    infant_friend = (
-        17.5 + _g(visits, 10)
-        if weekday == 4
-        and school
-        and not infant_sick
-        and trip is None
-        and visits.random() < 0.25
-        else None
+    visitors = _visitors(
+        seed,
+        day,
+        # Nobody away or out for the day.
+        at_home=trip is None and outing is None,
+        school_day=school and not infant_sick and trip is None,
+        bank_holiday=bank_holiday,
     )
 
     return DayContext(
@@ -276,10 +311,10 @@ def day_context(seed: int | str, day: date) -> DayContext:
         student_night_out=night_out,
         student_stays_over=stays_over,
         student_back_from_stay=stayed_before,
-        cleaner=cleaner,
-        grandparents=grandparents,
-        infant_friend=infant_friend,
-        secondary_social=secondary_social,
+        cleaner=visitors.cleaner,
+        grandparents=visitors.grandparents,
+        infant_friend=visitors.infant_friend,
+        secondary_social=visitors.secondary_social,
     )
 
 

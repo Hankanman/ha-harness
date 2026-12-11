@@ -28,31 +28,13 @@ from .commands import (
 )
 from .output import PROG, RED, colour
 
+type Subparsers = argparse._SubParsersAction[argparse.ArgumentParser]  # noqa: SLF001
 
-def build_parser(available: dict[str, Plugin] | None = None) -> argparse.ArgumentParser:
-    """Build the argument parser.
 
-    Args:
-        available: The plugins, loaded from the project when omitted.
-
-    Returns:
-        The configured parser.
-    """
-    if available is None:
-        available = plugins.available(project())
-    plugins.register_profiles(available)
-    parser = argparse.ArgumentParser(
-        prog=PROG,
-        description=(
-            "Build, run and score throwaway Home Assistant instances: a house "
-            "lived in by a family, its history lived through Home Assistant, "
-            "and whatever integration you are building watching it."
-        ),
-    )
-    parser.set_defaults(available=available)
-    subparsers = parser.add_subparsers(dest="command", required=True)
-    commands: dict[str, argparse.ArgumentParser] = {}
-
+def _add_new(
+    subparsers: Subparsers, available: dict[str, Plugin]
+) -> argparse.ArgumentParser:
+    """``new``."""
     new = subparsers.add_parser("new", help="create an instance and start it")
     add_target_arguments(new)
     add_build_arguments(new, available)
@@ -73,8 +55,12 @@ def build_parser(available: dict[str, Plugin] | None = None) -> argparse.Argumen
     )
     _add_simulate_argument(new)
     new.set_defaults(func=cmd_new)
-    commands["new"] = new
 
+    return new
+
+
+def _add_start(subparsers: Subparsers) -> argparse.ArgumentParser:
+    """``start``."""
     start_parser = subparsers.add_parser("start", help="start an existing instance")
     add_target_arguments(start_parser)
     start_parser.add_argument(
@@ -82,8 +68,12 @@ def build_parser(available: dict[str, Plugin] | None = None) -> argparse.Argumen
     )
     _add_simulate_argument(start_parser)
     start_parser.set_defaults(func=cmd_start)
-    commands["start"] = start_parser
 
+    return start_parser
+
+
+def _add_stopping(subparsers: Subparsers) -> None:
+    """``stop``, ``destroy``, ``snapshot`` and ``snapshots``."""
     stop = subparsers.add_parser("stop", help="stop a running instance")
     add_target_arguments(stop)
     stop.set_defaults(func=cmd_stop)
@@ -106,6 +96,9 @@ def build_parser(available: dict[str, Plugin] | None = None) -> argparse.Argumen
     snaps = subparsers.add_parser("snapshots", help="list the saved snapshots")
     snaps.set_defaults(func=cmd_snapshots)
 
+
+def _add_restore(subparsers: Subparsers) -> None:
+    """``restore``."""
     restore = subparsers.add_parser(
         "restore",
         help="restore a snapshot, backfill the time since it last lived, and start it",
@@ -135,6 +128,9 @@ def build_parser(available: dict[str, Plugin] | None = None) -> argparse.Argumen
     _add_simulate_argument(restore)
     restore.set_defaults(func=cmd_restore)
 
+
+def _add_others(subparsers: Subparsers) -> None:
+    """``info``, ``tui`` and ``plugins``."""
     info = subparsers.add_parser("info", help="describe an instance")
     add_target_arguments(info)
     info.set_defaults(func=cmd_info)
@@ -153,6 +149,38 @@ def build_parser(available: dict[str, Plugin] | None = None) -> argparse.Argumen
         "plugins", help="list the integrations the harness can set up"
     )
     plugin_list.set_defaults(func=cmd_plugins)
+
+
+def build_parser(available: dict[str, Plugin] | None = None) -> argparse.ArgumentParser:
+    """Build the argument parser.
+
+    Args:
+        available: The plugins, loaded from the project when omitted.
+
+    Returns:
+        The configured parser.
+    """
+    if available is None:
+        available = plugins.available(project())
+    plugins.register_profiles(available)
+    parser = argparse.ArgumentParser(
+        prog=PROG,
+        description=(
+            "Build, run and score throwaway Home Assistant instances: a house "
+            "lived in by a family, its history lived through Home Assistant, "
+            "and whatever integration you are building watching it."
+        ),
+    )
+    parser.set_defaults(available=available)
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    commands = {
+        "new": _add_new(subparsers, available),
+        "start": _add_start(subparsers),
+    }
+    _add_stopping(subparsers)
+    _add_restore(subparsers)
+    _add_others(subparsers)
 
     # The harness's own parts have commands too, whatever else is on offer.
     own = {part.name: part for part in plugins.parts(["household"])}

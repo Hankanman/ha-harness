@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta
 import random
 from zoneinfo import ZoneInfo
@@ -94,6 +94,134 @@ def _accumulate_slots(history: AreaHistory, tz: ZoneInfo) -> None:
         moment += STEP
 
 
+def _samples(
+    spec: ChannelSpec,
+    history: AreaHistory,
+    rng: random.Random,
+    head_count: Callable[[datetime], tuple[int, int]],
+) -> list[tuple[datetime, float]]:
+    """A numeric sensor's readings."""
+    model = spec.numeric
+    assert model is not None
+    if history.residents is not None and spec.model in environment.MODELS:
+        return environment.MODELS[spec.model](history, rng)
+    if spec.model == MODEL_POWER:
+        return _power_samples(spec, history, rng)
+    if spec.model == MODEL_WIFI:
+        return _wifi_samples(history)
+    samples = []
+    moment = history.start
+    while moment < history.end:
+        mean = model.mean(*head_count(moment))
+        value = round(rng.gauss(mean, model.sd), model.decimals)
+        samples.append((moment, value))
+        moment += SAMPLE_INTERVAL
+    return samples
+
+
+def _draw_runs(
+    sensor: SensorHistory,
+    spec: ChannelSpec,
+    history: AreaHistory,
+    rng: random.Random,
+    head_count: Callable[[datetime], tuple[int, int]],
+    index: int,
+    seed: int | str,
+) -> None:
+    """Give a sensor with states its runs, by the model its channel follows."""
+    entity_id = sensor.entity_id
+
+    def target(moment: datetime) -> float:
+        return spec.p_active(*head_count(moment))
+
+    lived_in = history.residents is not None
+    if spec.model == MODEL_PIR:
+        sensor.runs = _pir_runs(spec, history, rng)
+    elif spec.model == MODEL_MMWAVE:
+        sensor.runs = _mmwave_runs(spec, history, rng)
+    elif spec.model == MODEL_DESK and lived_in:
+        # Its own stream: adding a desk to a room leaves the room's other
+        # sensors as they were.
+        desk_rng = random.Random(f"desk:{seed}:{entity_id}:{history.start.isoformat()}")
+        sensor.runs = _desk_runs(spec, history, desk_rng)
+    elif spec.model == MODEL_SEAT and lived_in:
+        seat_rng = random.Random(f"seat:{seed}:{entity_id}:{history.start.isoformat()}")
+        sensor.runs, sensor.used = _seat_runs(spec, history, seat_rng)
+    elif spec.model == MODEL_PAD and lived_in:
+        pad_rng = random.Random(f"pad:{seed}:{entity_id}:{history.start.isoformat()}")
+        sensor.runs = _pad_runs(spec, history, pad_rng, index)
+    elif spec.model == MODEL_LOCK and lived_in:
+        sensor.runs = _lock_runs(spec, history, rng)
+    elif spec.model == MODEL_COVER and lived_in:
+        sensor.runs, sensor.states = _cover_runs(history)
+    elif spec.model == MODEL_BUTTON and lived_in:
+        sensor.runs = _button_runs(spec, history, rng)
+    elif spec.model == MODEL_DOOR and lived_in:
+        sensor.runs = _door_runs(spec, history, rng, index)
+    elif spec.model == MODEL_APPLIANCE and lived_in:
+        sensor.runs = _appliance_runs(spec, history, rng, index, seed)
+    elif spec.model == MODEL_MEDIA and lived_in:
+        sensor.runs, sensor.states = _media_runs(history, rng)
+    else:
+        sensor.runs = list(
+            _walk(history.start, history.end, target, spec.mean_active_minutes, rng)
+        )
+
+
+def _add_pulses(
+    sensor: SensorHistory,
+    spec: ChannelSpec,
+    history: AreaHistory,
+    rng: random.Random,
+    index: int,
+) -> None:
+    """Add the firings as people move, for the sensors that have them."""
+    if spec.model == MODEL_CHAIN and (pulses := _pulses_for(spec, history, index)):
+        front_door = history.area.entrance and spec.pulse_on == PULSE_CROSSING
+        sensor.runs = _with_pulses(
+            sensor.runs,
+            pulses,
+            spec.pulse_seconds,
+            1.0 if front_door else spec.pulse_probability,
+            rng,
+            history.start,
+            history.end,
+        )
+
+
+def _apply_fault(
+    sensor: SensorHistory,
+    spec: ChannelSpec,
+    fault: str,
+    history: AreaHistory,
+    fault_rng: random.Random,
+) -> None:
+    """Break a sensor's history in the way its fault does."""
+    if fault == FAULT_STUCK:
+        stuck = _episodes(history, fault_rng, per_day=1 / 3, minutes=(120.0, 480.0))
+        active = [(r.start, r.end) for r in sensor.runs if r.active]
+        sensor.runs = _alternating([*active, *stuck], history.start, history.end)
+        sensor.states = []
+    elif fault == FAULT_FLAPPING:
+        sensor.runs = _flapping(sensor.runs, history, fault_rng)
+        sensor.states = []
+    elif fault == FAULT_LOSES_PRESENCE:
+        sensor.runs = _loses_presence(sensor.runs, history, fault_rng)
+        sensor.states = []
+    elif fault == FAULT_TIMER:
+        sensor.runs, sensor.states = _switched_on(
+            sensor.runs,
+            sensor.states,
+            _timer_spans(history),
+            spec.active_states[0] if spec.active_states else None,
+        )
+    if fault == FAULT_SILENT:
+        # Walked anyway, so the random stream (and every sensor after this
+        # one) matches the unfaulted profile.
+        sensor.runs = [Run(active=False, start=history.start, end=history.end)]
+        sensor.states = []
+
+
 def _generate_sensor(
     entity_id: str,
     channel: str,
@@ -131,94 +259,13 @@ def _generate_sensor(
         sensor.offline = _episodes(history, fault_rng, per_day=2.0, minutes=(0.5, 10.0))
 
     if spec.is_numeric:
-        model = spec.numeric
-        assert model is not None
-        if history.residents is not None and spec.model in environment.MODELS:
-            sensor.samples = environment.MODELS[spec.model](history, rng)
-            return sensor
-        if spec.model == MODEL_POWER:
-            sensor.samples = _power_samples(spec, history, rng)
-            return sensor
-        if spec.model == MODEL_WIFI:
-            sensor.samples = _wifi_samples(history)
-            return sensor
-        moment = history.start
-        while moment < history.end:
-            mean = model.mean(*head_count(moment))
-            value = round(rng.gauss(mean, model.sd), model.decimals)
-            sensor.samples.append((moment, value))
-            moment += SAMPLE_INTERVAL
+        sensor.samples = _samples(spec, history, rng, head_count)
         return sensor
 
-    def target(moment: datetime) -> float:
-        return spec.p_active(*head_count(moment))
-
-    lived_in = history.residents is not None
-    if spec.model == MODEL_PIR:
-        sensor.runs = _pir_runs(spec, history, rng)
-    elif spec.model == MODEL_MMWAVE:
-        sensor.runs = _mmwave_runs(spec, history, rng)
-    elif spec.model == MODEL_DESK and lived_in:
-        # Its own stream: adding a desk to a room leaves the room's other
-        # sensors as they were.
-        desk_rng = random.Random(f"desk:{seed}:{entity_id}:{history.start.isoformat()}")
-        sensor.runs = _desk_runs(spec, history, desk_rng)
-    elif spec.model == MODEL_SEAT and lived_in:
-        seat_rng = random.Random(f"seat:{seed}:{entity_id}:{history.start.isoformat()}")
-        sensor.runs, sensor.used = _seat_runs(spec, history, seat_rng)
-    elif spec.model == MODEL_PAD and lived_in:
-        pad_rng = random.Random(f"pad:{seed}:{entity_id}:{history.start.isoformat()}")
-        sensor.runs = _pad_runs(spec, history, pad_rng, index)
-    elif spec.model == MODEL_LOCK and lived_in:
-        sensor.runs = _lock_runs(spec, history, rng)
-    elif spec.model == MODEL_COVER and lived_in:
-        sensor.runs, sensor.states = _cover_runs(history)
-    elif spec.model == MODEL_BUTTON and lived_in:
-        sensor.runs = _button_runs(spec, history, rng)
-    elif spec.model == MODEL_DOOR and lived_in:
-        sensor.runs = _door_runs(spec, history, rng, index)
-    elif spec.model == MODEL_APPLIANCE and lived_in:
-        sensor.runs = _appliance_runs(spec, history, rng, index, seed)
-    elif spec.model == MODEL_MEDIA and lived_in:
-        sensor.runs, sensor.states = _media_runs(history, rng)
-    else:
-        sensor.runs = list(
-            _walk(history.start, history.end, target, spec.mean_active_minutes, rng)
-        )
-    if spec.model == MODEL_CHAIN and (pulses := _pulses_for(spec, history, index)):
-        front_door = history.area.entrance and spec.pulse_on == PULSE_CROSSING
-        sensor.runs = _with_pulses(
-            sensor.runs,
-            pulses,
-            spec.pulse_seconds,
-            1.0 if front_door else spec.pulse_probability,
-            rng,
-            history.start,
-            history.end,
-        )
-    if fault == FAULT_STUCK:
-        stuck = _episodes(history, fault_rng, per_day=1 / 3, minutes=(120.0, 480.0))
-        active = [(r.start, r.end) for r in sensor.runs if r.active]
-        sensor.runs = _alternating([*active, *stuck], history.start, history.end)
-        sensor.states = []
-    elif fault == FAULT_FLAPPING:
-        sensor.runs = _flapping(sensor.runs, history, fault_rng)
-        sensor.states = []
-    elif fault == FAULT_LOSES_PRESENCE:
-        sensor.runs = _loses_presence(sensor.runs, history, fault_rng)
-        sensor.states = []
-    elif fault == FAULT_TIMER:
-        sensor.runs, sensor.states = _switched_on(
-            sensor.runs,
-            sensor.states,
-            _timer_spans(history),
-            spec.active_states[0] if spec.active_states else None,
-        )
-    if fault == FAULT_SILENT:
-        # Walked anyway, so the random stream (and every sensor after this
-        # one) matches the unfaulted profile.
-        sensor.runs = [Run(active=False, start=history.start, end=history.end)]
-        sensor.states = []
+    _draw_runs(sensor, spec, history, rng, head_count, index, seed)
+    _add_pulses(sensor, spec, history, rng, index)
+    if fault is not None:
+        _apply_fault(sensor, spec, fault, history, fault_rng)
 
     # Measured exactly, by intersecting the sensor's active stretches with
     # the occupied ones, so the seeded likelihoods are the true ones.
