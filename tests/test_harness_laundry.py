@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from helpers import generate, hours, on, overlap
 import pytest
 
 from harness import history, household, houses, score, simulate
@@ -13,40 +14,14 @@ from harness.profiles import APPLIANCE_DRYER, APPLIANCE_WASHER, PROFILES, area_e
 START = datetime(2026, 3, 2, tzinfo=UTC)  # a Monday
 
 
-def _generate(profile: str, days: int, seed: int = 7) -> dict[str, history.AreaHistory]:
-    return history.generate(
-        PROFILES[profile],
-        days=days,
-        time_zone="UTC",
-        seed=seed,
-        start=START,
-        end=START + timedelta(days=days),
-    )
-
-
-def _hours(spans: list[tuple[datetime, datetime]]) -> float:
-    return sum((b - a).total_seconds() for a, b in spans) / 3600
-
-
-def _overlap(
-    first: list[tuple[datetime, datetime]], second: list[tuple[datetime, datetime]]
-) -> list[tuple[datetime, datetime]]:
-    return [
-        (max(a, c), min(b, d))
-        for a, b in first
-        for c, d in second
-        if min(b, d) > max(a, c)
-    ]
-
-
 @pytest.fixture(scope="module")
 def utility() -> history.AreaHistory:
-    return _generate("family-laundry", days=120)["utility"]
+    return generate(START, "family-laundry", days=120)["utility"]
 
 
 def _on(room: history.AreaHistory, entity: str) -> list[tuple[datetime, datetime]]:
     sensor = next(s for s in room.sensors if s.entity_id == entity)
-    return [(r.start, r.end) for r in sensor.runs if r.active]
+    return on(sensor)
 
 
 WASHER = "binary_sensor.utility_appliance_1"
@@ -94,7 +69,7 @@ class TestWashingDays:
     def test_it_is_only_ever_visited_to_do_the_washing(self, utility) -> None:
         occupied = [(r.start, r.end) for r in utility.occupied]
         laundry = utility.activities["laundry"]
-        assert _hours(_overlap(occupied, laundry)) == pytest.approx(_hours(occupied))
+        assert hours(overlap(occupied, laundry)) == pytest.approx(hours(occupied))
 
 
 class TestMachinesRunInAnEmptyRoom:
@@ -111,7 +86,7 @@ class TestMachinesRunInAnEmptyRoom:
     def test_nobody_is_in_the_room_while_it_runs(self, utility, entity) -> None:
         occupied = [(r.start, r.end) for r in utility.occupied]
         on = _on(utility, entity)
-        assert _hours(_overlap(on, occupied)) == pytest.approx(0, abs=0.01)
+        assert hours(overlap(on, occupied)) == pytest.approx(0, abs=0.01)
 
     def test_the_washer_starts_just_after_its_loaded_and_is_done_before_the_next_visit(
         self, utility
@@ -135,8 +110,8 @@ class TestMachinesRunInAnEmptyRoom:
     def test_the_machines_are_on_for_hours_with_the_room_empty(self, utility) -> None:
         on = _on(utility, WASHER) + _on(utility, DRYER)
         occupied = [(r.start, r.end) for r in utility.occupied]
-        assert _hours(on) > 80
-        assert _hours(occupied) < 0.2 * _hours(on)
+        assert hours(on) > 80
+        assert hours(occupied) < 0.2 * hours(on)
 
     def test_the_pir_sees_only_the_visits(self, utility) -> None:
         pir = next(s for s in utility.sensors if s.channel == "motion")
@@ -144,10 +119,8 @@ class TestMachinesRunInAnEmptyRoom:
         machines = _on(utility, WASHER) + _on(utility, DRYER)
         # Whatever the PIR saw, it is not on because a machine is.
         occupied = [(r.start, r.end) for r in utility.occupied]
-        assert _hours(_overlap(machines, on)) < 0.15 * _hours(on) + 0.5 * _hours(
-            occupied
-        )
-        assert _hours(on) < 0.2 * _hours(machines)
+        assert hours(overlap(machines, on)) < 0.15 * hours(on) + 0.5 * hours(occupied)
+        assert hours(on) < 0.2 * hours(machines)
 
 
 class TestOtherSensorsAreUntouched:
@@ -157,8 +130,8 @@ class TestOtherSensorsAreUntouched:
         # The parents' days change with the washing, and the Study, which one
         # of them works in, with them; the children's rooms don't.
         base, laundry = (
-            _generate("family", days=30),
-            _generate("family-laundry", days=30),
+            generate(START, "family", days=30),
+            generate(START, "family-laundry", days=30),
         )
         for slug in ("back_bedroom", "small_bedroom", "loft_room"):
             assert laundry[slug].occupied == base[slug].occupied

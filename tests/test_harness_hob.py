@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 from pathlib import Path
 
+from helpers import generate, hours, on, overlap
 import pytest
 
 from harness import history, household, houses, score, simulate
@@ -15,40 +16,14 @@ START = datetime(2026, 3, 2, tzinfo=UTC)
 HOB = "binary_sensor.kitchen_appliance_4"
 
 
-def _generate(profile: str, days: int, seed: int = 7) -> dict[str, history.AreaHistory]:
-    return history.generate(
-        PROFILES[profile],
-        days=days,
-        time_zone="UTC",
-        seed=seed,
-        start=START,
-        end=START + timedelta(days=days),
-    )
-
-
-def _hours(spans: list[tuple[datetime, datetime]]) -> float:
-    return sum((b - a).total_seconds() for a, b in spans) / 3600
-
-
-def _overlap(
-    first: list[tuple[datetime, datetime]], second: list[tuple[datetime, datetime]]
-) -> list[tuple[datetime, datetime]]:
-    return [
-        (max(a, c), min(b, d))
-        for a, b in first
-        for c, d in second
-        if min(b, d) > max(a, c)
-    ]
-
-
 @pytest.fixture(scope="module")
 def kitchen() -> history.AreaHistory:
-    return _generate("family-hob", days=90)["kitchen"]
+    return generate(START, "family-hob", days=90)["kitchen"]
 
 
 def _hob_on(room: history.AreaHistory) -> list[tuple[datetime, datetime]]:
     sensor = next(s for s in room.sensors if s.entity_id == HOB)
-    return [(r.start, r.end) for r in sensor.runs if r.active]
+    return on(sensor)
 
 
 def _steps(room: history.AreaHistory) -> list[tuple[datetime, datetime]]:
@@ -96,9 +71,9 @@ class TestCookingStepsOut:
         # Not always: the other parent or a child is sometimes in it.
         occupied = [(r.start, r.end) for r in kitchen.occupied]
         steps = _steps(kitchen)
-        in_steps = _hours(_overlap(steps, occupied)) / _hours(steps)
+        in_steps = hours(overlap(steps, occupied)) / hours(steps)
         cooking = kitchen.activities["cooking"]
-        in_cooking = _hours(_overlap(cooking, occupied)) / _hours(cooking)
+        in_cooking = hours(overlap(cooking, occupied)) / hours(cooking)
         assert in_cooking > 0.99
         assert in_steps < 0.4
 
@@ -115,7 +90,10 @@ class TestCookingStepsOut:
         assert household.STEPPED_AWAY not in labels
 
     def test_the_children_and_the_study_are_as_they_were(self) -> None:
-        base, hob = _generate("family", days=30), _generate("family-hob", days=30)
+        base, hob = (
+            generate(START, "family", days=30),
+            generate(START, "family-hob", days=30),
+        )
         for slug in ("back_bedroom", "study"):
             assert hob[slug].occupied == base[slug].occupied
             assert [(s.entity_id, s.runs) for s in hob[slug].sensors] == [
@@ -153,7 +131,7 @@ class TestHobFlicker:
     ) -> None:
         steps = _steps(kitchen)
         # The element is on for the share of the time it cycles on (60-70%).
-        share = _hours(_overlap(_hob_on(kitchen), steps)) / _hours(steps)
+        share = hours(overlap(_hob_on(kitchen), steps)) / hours(steps)
         assert 0.5 < share < 0.85
 
     def test_it_has_thousands_of_short_runs_not_a_few_long_ones(self, kitchen) -> None:

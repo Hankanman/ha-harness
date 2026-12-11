@@ -39,6 +39,7 @@ from harness.plugins.aod import (
     CONF_PERSON_SLEEP_SENSORS,
 )
 from harness.profiles import CHANNELS, AreaSpec, Profile, area_entities, get_profile
+from harness.spans import complement, intersect
 
 TZ_NAME = "Europe/London"
 TZ = ZoneInfo(TZ_NAME)
@@ -353,14 +354,14 @@ class TestSensors:
     def test_the_cat_trips_the_pir_in_an_empty_room(self, generated) -> None:
         living = generated["living_room"]
         assert living.pet, "the cat never came in"
-        empty = history._complement(  # noqa: SLF001
+        empty = complement(
             [(r.start, r.end) for r in living.occupied], living.start, living.end
         )
-        prowling = history._intersect_spans(  # noqa: SLF001
+        prowling = intersect(
             empty, [(s.start, s.end) for s in living.pet if not s.asleep]
         )
         pir = self._sensor(living, "motion")
-        caught = history._intersect_spans(  # noqa: SLF001
+        caught = intersect(
             prowling, [(r.start, r.end) for r in pir.runs if r.active]
         )
         assert caught, "a PIR that never sees the cat"
@@ -380,7 +381,7 @@ class TestSensors:
             spans = (
                 occupied
                 if while_occupied
-                else history._complement(occupied, area.start, area.end)  # noqa: SLF001
+                else complement(occupied, area.start, area.end)
             )
             total = sum((b - a).total_seconds() for a, b in spans)
             overlap = history._overlap_seconds(  # noqa: SLF001

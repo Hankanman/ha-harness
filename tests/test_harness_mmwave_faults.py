@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
+from helpers import generate, hours, on
 import pytest
 
 from harness import history
@@ -14,20 +15,9 @@ DAYS = 60
 SENSOR = "binary_sensor.living_room_mmwave_1"
 
 
-def _generate(profile: str) -> dict[str, history.AreaHistory]:
-    return history.generate(
-        PROFILES[profile],
-        days=DAYS,
-        time_zone="UTC",
-        seed=11,
-        start=START,
-        end=START + timedelta(days=DAYS),
-    )
-
-
 def _on(room: history.AreaHistory) -> list[tuple[datetime, datetime]]:
     sensor = next(s for s in room.sensors if s.entity_id == SENSOR)
-    return [(r.start, r.end) for r in sensor.runs if r.active]
+    return on(sensor)
 
 
 def _minus(
@@ -50,27 +40,23 @@ def _minus(
     return out
 
 
-def _hours(spans: list[tuple[datetime, datetime]]) -> float:
-    return sum((b - a).total_seconds() for a, b in spans) / 3600
-
-
 def _inside(spans, occupied) -> bool:
     return all(any(c <= a and b <= d for c, d in occupied) for a, b in spans)
 
 
 @pytest.fixture(scope="module")
 def base() -> dict[str, history.AreaHistory]:
-    return _generate("family")
+    return generate(START, "family", DAYS, seed=11)
 
 
 @pytest.fixture(scope="module")
 def stuck() -> dict[str, history.AreaHistory]:
-    return _generate("family-mmwave-stuck")
+    return generate(START, "family-mmwave-stuck", DAYS, seed=11)
 
 
 @pytest.fixture(scope="module")
 def drops() -> dict[str, history.AreaHistory]:
-    return _generate("family-mmwave-drops")
+    return generate(START, "family-mmwave-drops", DAYS, seed=11)
 
 
 def _faults(profile: str) -> list[tuple[str, str, int, str]]:
@@ -112,8 +98,8 @@ class TestLosesPresence:
         assert max((b - a) for a, b in lost) <= timedelta(minutes=10, seconds=1)
 
     def test_it_loses_a_real_share_but_not_most_of_the_time(self, base, drops) -> None:
-        before = _hours(_on(base["living_room"]))
-        after = _hours(_on(drops["living_room"]))
+        before = hours(_on(base["living_room"]))
+        after = hours(_on(drops["living_room"]))
         assert 0.02 < (before - after) / before < 0.30
 
     def test_the_rooms_truth_does_not_change(self, base, drops) -> None:
@@ -132,14 +118,14 @@ class TestStuck:
         long = [(a, b) for a, b in extra if b - a >= timedelta(hours=1)]
         assert long, "expected stretches of an hour or more"
         occupied = [(r.start, r.end) for r in room.occupied]
-        empty_extra = _hours(_minus(extra, occupied))
-        assert empty_extra > 0.5 * _hours(extra)
+        empty_extra = hours(_minus(extra, occupied))
+        assert empty_extra > 0.5 * hours(extra)
 
 
 class TestOtherSensorsAreUntouched:
     @pytest.mark.parametrize("profile", ["family-mmwave-stuck", "family-mmwave-drops"])
     def test_every_other_sensor_and_room_is_as_it_was(self, base, profile) -> None:
-        faulted = _generate(profile)
+        faulted = generate(START, profile, DAYS, seed=11)
         for slug, room in base.items():
             other = faulted[slug]
             assert other.occupied == room.occupied

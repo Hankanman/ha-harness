@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from helpers import generate, hours, on, overlap
 import pytest
 
 from harness import history, score, simulate
@@ -20,40 +21,14 @@ SEATS = {
 }
 
 
-def _generate(profile: str, days: int, seed: int = 7) -> dict[str, history.AreaHistory]:
-    return history.generate(
-        PROFILES[profile],
-        days=days,
-        time_zone="UTC",
-        seed=seed,
-        start=START,
-        end=START + timedelta(days=days),
-    )
-
-
-def _hours(spans: list[tuple[datetime, datetime]]) -> float:
-    return sum((b - a).total_seconds() for a, b in spans) / 3600
-
-
-def _overlap(
-    first: list[tuple[datetime, datetime]], second: list[tuple[datetime, datetime]]
-) -> list[tuple[datetime, datetime]]:
-    return [
-        (max(a, c), min(b, d))
-        for a, b in first
-        for c, d in second
-        if min(b, d) > max(a, c)
-    ]
-
-
 @pytest.fixture(scope="module")
 def rooms() -> dict[str, history.AreaHistory]:
-    return _generate("family-seats", days=90)
+    return generate(START, "family-seats", days=90)
 
 
 def _on(room: history.AreaHistory, channel: str) -> list[tuple[datetime, datetime]]:
     sensor = next(s for s in room.sensors if s.channel == channel)
-    return [(r.start, r.end) for r in sensor.runs if r.active]
+    return on(sensor)
 
 
 class TestProfile:
@@ -95,10 +70,10 @@ class TestBursts:
     ) -> None:
         room = rooms[slug]
         occupied = [(r.start, r.end) for r in room.occupied]
-        covered = _hours(_overlap(_on(room, channel), occupied)) / _hours(occupied)
+        covered = hours(overlap(_on(room, channel), occupied)) / hours(occupied)
         assert 0.15 < covered < 0.75
         used = room.activities[kind]
-        within = _hours(_overlap(_on(room, channel), used)) / _hours(used)
+        within = hours(overlap(_on(room, channel), used)) / hours(used)
         assert 0.5 < within < 0.9  # the share of a used stay it is on for
 
     def test_it_is_only_on_in_stays_it_is_used_in(
@@ -151,7 +126,7 @@ class TestBursts:
 
 class TestOtherSensorsAreUntouched:
     def test_every_other_sensor_and_room_is_family_byte_for_byte(self, rooms) -> None:
-        base = _generate("family", days=90)
+        base = generate(START, "family", days=90)
         seats = {channel for channel, _ in SEATS.values()}
         for slug, room in base.items():
             other = rooms[slug]

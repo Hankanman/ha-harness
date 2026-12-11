@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 import json
 from pathlib import Path
 
+from helpers import generate
 import pytest
 
 from harness import history, score, simulate
@@ -20,17 +21,6 @@ START = datetime(2026, 3, 2, tzinfo=UTC)
 RELEASE = timedelta(seconds=CHANNELS["desk"].release_seconds)
 
 
-def _generate(profile: str, days: int, seed: int = 7) -> dict[str, history.AreaHistory]:
-    return history.generate(
-        PROFILES[profile],
-        days=days,
-        time_zone="UTC",
-        seed=seed,
-        start=START,
-        end=START + timedelta(days=days),
-    )
-
-
 def _sensors(area: history.AreaHistory, *, skip: str | None = None) -> list[tuple]:
     return [
         (s.entity_id, s.runs, s.samples, s.states)
@@ -42,7 +32,7 @@ def _sensors(area: history.AreaHistory, *, skip: str | None = None) -> list[tupl
 @pytest.fixture(scope="module")
 def office() -> history.AreaHistory:
     """The couple's Office with a desk: Tom works there every weekday."""
-    return _generate("couple-desk", days=120)["office"]
+    return generate(START, "couple-desk", days=120)["office"]
 
 
 def _desk_on_spans(area: history.AreaHistory) -> list[tuple[datetime, datetime]]:
@@ -173,8 +163,8 @@ class TestDeskBehaviour:
 
 class TestOtherSensorsAreUntouched:
     def test_every_other_room_is_the_familys_byte_for_byte(self) -> None:
-        plain = _generate("family", days=30)
-        desk = _generate("family-desk", days=30)
+        plain = generate(START, "family", days=30)
+        desk = generate(START, "family-desk", days=30)
         for slug in plain:
             if slug == "study":
                 continue
@@ -182,14 +172,14 @@ class TestOtherSensorsAreUntouched:
 
     def test_adding_a_desk_leaves_the_rooms_other_sensors_as_they_were(self) -> None:
         # Its own random stream: the Office's other sensors match the couple's.
-        plain = _generate("couple", days=30)["office"]
-        desk = _generate("couple-desk", days=30)["office"]
+        plain = generate(START, "couple", days=30)["office"]
+        desk = generate(START, "couple-desk", days=30)["office"]
         assert _sensors(plain) == _sensors(desk, skip="desk")
 
     def test_the_same_seed_gives_the_same_desk_and_another_gives_another(self) -> None:
-        a = _desk_on_spans(_generate("couple-desk", days=14, seed=1)["office"])
-        b = _desk_on_spans(_generate("couple-desk", days=14, seed=1)["office"])
-        c = _desk_on_spans(_generate("couple-desk", days=14, seed=2)["office"])
+        a = _desk_on_spans(generate(START, "couple-desk", days=14, seed=1)["office"])
+        b = _desk_on_spans(generate(START, "couple-desk", days=14, seed=1)["office"])
+        c = _desk_on_spans(generate(START, "couple-desk", days=14, seed=2)["office"])
         assert a == b
         assert a != c
 

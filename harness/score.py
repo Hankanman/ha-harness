@@ -30,14 +30,14 @@ import sqlite3
 import statistics
 from typing import Any
 
+from .spans import Span, intersect, merge, subtract
+
 #: Where an instance's truth is written.
 TRUTH_FILE = "truth.jsonl"
 
 #: An Occupancy Status off for less than this while someone is there is a
 #: flicker, not a clear.
 CLEAR_MIN_SECONDS = 60.0
-
-Span = tuple[datetime, datetime]
 
 
 class TruthLog:
@@ -103,55 +103,6 @@ class Truth:
     covered: list[Span]
     occupied: dict[str, list[Span]]
     activities: dict[tuple[str, str], list[Span]] = field(default_factory=dict)
-
-
-def merge(spans: Iterable[Span]) -> list[Span]:
-    """Spans sorted, with overlapping and touching ones joined."""
-    merged: list[Span] = []
-    for a, b in sorted(spans):
-        if b <= a:
-            continue
-        if merged and a <= merged[-1][1]:
-            merged[-1] = (merged[-1][0], max(merged[-1][1], b))
-        else:
-            merged.append((a, b))
-    return merged
-
-
-def subtract(spans: Sequence[Span], holes: Sequence[Span]) -> list[Span]:
-    """What of ``spans`` the ``holes`` leave, merged."""
-    result: list[Span] = []
-    for a, b in spans:
-        pieces = [(a, b)]
-        for h_a, h_b in holes:
-            next_pieces = []
-            for p_a, p_b in pieces:
-                if h_b <= p_a or h_a >= p_b:
-                    next_pieces.append((p_a, p_b))
-                    continue
-                if h_a > p_a:
-                    next_pieces.append((p_a, h_a))
-                if h_b < p_b:
-                    next_pieces.append((h_b, p_b))
-            pieces = next_pieces
-        result += pieces
-    return merge(result)
-
-
-def intersect(first: Sequence[Span], second: Sequence[Span]) -> list[Span]:
-    """The time two sorted, merged span lists share."""
-    result: list[Span] = []
-    i = j = 0
-    while i < len(first) and j < len(second):
-        a = max(first[i][0], second[j][0])
-        b = min(first[i][1], second[j][1])
-        if b > a:
-            result.append((a, b))
-        if first[i][1] <= second[j][1]:
-            i += 1
-        else:
-            j += 1
-    return result
 
 
 def _seconds(spans: Iterable[Span]) -> float:

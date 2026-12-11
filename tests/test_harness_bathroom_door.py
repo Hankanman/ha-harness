@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
+from helpers import generate, hours, overlap
 import pytest
 
 from harness import history
@@ -14,27 +15,6 @@ DAYS = 90
 END = START + timedelta(days=DAYS)
 
 
-def _generate(profile: str) -> dict[str, history.AreaHistory]:
-    return history.generate(
-        PROFILES[profile], days=DAYS, time_zone="UTC", seed=7, start=START, end=END
-    )
-
-
-def _hours(spans: list[tuple[datetime, datetime]]) -> float:
-    return sum((b - a).total_seconds() for a, b in spans) / 3600
-
-
-def _overlap(
-    first: list[tuple[datetime, datetime]], second: list[tuple[datetime, datetime]]
-) -> list[tuple[datetime, datetime]]:
-    return [
-        (max(a, c), min(b, d))
-        for a, b in first
-        for c, d in second
-        if min(b, d) > max(a, c)
-    ]
-
-
 def _runs(room: history.AreaHistory, channel: str, *, active: bool = True):
     sensor = next(s for s in room.sensors if s.channel == channel)
     return [(r.start, r.end) for r in sensor.runs if r.active == active]
@@ -42,12 +22,12 @@ def _runs(room: history.AreaHistory, channel: str, *, active: bool = True):
 
 @pytest.fixture(scope="module")
 def base() -> dict[str, history.AreaHistory]:
-    return _generate("family")
+    return generate(START, "family", DAYS)
 
 
 @pytest.fixture(scope="module")
 def bath() -> dict[str, history.AreaHistory]:
-    return _generate("family-bathroom-pir")
+    return generate(START, "family-bathroom-pir", DAYS)
 
 
 class TestProfile:
@@ -75,8 +55,8 @@ class TestClosedDoorBesideAQuietPir:
         door_open = _runs(room, "door")
         shut = _runs(room, "door", active=False)
         quiet = _runs(room, "motion", active=False)
-        both = _overlap(_overlap(occupied, shut), quiet)
-        assert _hours(both) / _hours(occupied) > 0.4
+        both = overlap(overlap(occupied, shut), quiet)
+        assert hours(both) / hours(occupied) > 0.4
         long = [(a, b) for a, b in both if b - a >= timedelta(minutes=5)]
         assert len(long) > 100
         assert door_open  # the door is not just stuck shut
@@ -87,16 +67,16 @@ class TestClosedDoorBesideAQuietPir:
         room = bath["bathroom"]
         occupied = [(r.start, r.end) for r in room.occupied]
         shut = _runs(room, "door", active=False)
-        in_use = _hours(_overlap(occupied, shut)) / _hours(occupied)
+        in_use = hours(overlap(occupied, shut)) / hours(occupied)
         assert 0.75 < in_use < 0.95
         # A shut door is not left shut in an empty bathroom.
-        assert _hours(shut) - _hours(_overlap(occupied, shut)) < 0.02 * _hours(shut)
+        assert hours(shut) - hours(overlap(occupied, shut)) < 0.02 * hours(shut)
 
     def test_the_pir_goes_quiet_for_most_of_the_time_someone_is_in(self, bath) -> None:
         room = bath["bathroom"]
         occupied = [(r.start, r.end) for r in room.occupied]
         quiet = _runs(room, "motion", active=False)
-        assert _hours(_overlap(occupied, quiet)) / _hours(occupied) > 0.5
+        assert hours(overlap(occupied, quiet)) / hours(occupied) > 0.5
 
     def test_the_pir_is_the_one_family_has(self, base, bath) -> None:
         # Dropping the mmWave leaves the PIR alone: it is drawn before it.

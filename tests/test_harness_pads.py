@@ -6,6 +6,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from helpers import generate, hours, on, overlap
 import pytest
 
 from harness import history, household, houses, score, simulate
@@ -18,45 +19,15 @@ START = datetime(2026, 3, 2, tzinfo=UTC)
 RELEASE = timedelta(seconds=CHANNELS["bed_pad"].release_seconds)
 
 
-def _generate(profile: str, days: int, seed: int = 7) -> dict[str, history.AreaHistory]:
-    return history.generate(
-        PROFILES[profile],
-        days=days,
-        time_zone="UTC",
-        seed=seed,
-        start=START,
-        end=START + timedelta(days=days),
-    )
-
-
-def _on(sensor: history.SensorHistory) -> list[tuple[datetime, datetime]]:
-    return [(r.start, r.end) for r in sensor.runs if r.active]
-
-
-def _hours(spans: list[tuple[datetime, datetime]]) -> float:
-    return sum((b - a).total_seconds() for a, b in spans) / 3600
-
-
-def _overlap(
-    first: list[tuple[datetime, datetime]], second: list[tuple[datetime, datetime]]
-) -> list[tuple[datetime, datetime]]:
-    return [
-        (max(a, c), min(b, d))
-        for a, b in first
-        for c, d in second
-        if min(b, d) > max(a, c)
-    ]
-
-
 @pytest.fixture(scope="module")
 def couple() -> history.AreaHistory:
     """The couple's bedroom with a pad each side: nights apart on a rota."""
-    return _generate("couple-pads", days=90)["bedroom"]
+    return generate(START, "couple-pads", days=90)["bedroom"]
 
 
 @pytest.fixture(scope="module")
 def family() -> history.AreaHistory:
-    return _generate("family-pads", days=90)["bedroom"]
+    return generate(START, "family-pads", days=90)["bedroom"]
 
 
 def _pad(room: history.AreaHistory, index: int) -> history.SensorHistory:
@@ -133,7 +104,7 @@ class TestPadBehaviour:
         side = "left" if index == 1 else "right"
         in_bed = couple.activities[f"in_bed_{side}"]
         assert len(in_bed) > 100
-        covered = _hours(_overlap(in_bed, _on(_pad(couple, index)))) / _hours(in_bed)
+        covered = hours(overlap(in_bed, on(_pad(couple, index)))) / hours(in_bed)
         # Only the odd dropout when they turn over.
         assert 0.96 < covered < 1.0
 
@@ -141,32 +112,30 @@ class TestPadBehaviour:
     def test_a_pad_is_on_only_while_its_sleeper_is_in_bed(self, couple, index) -> None:
         side = "left" if index == 1 else "right"
         in_bed = couple.activities[f"in_bed_{side}"]
-        for x, y in _on(_pad(couple, index)):
+        for x, y in on(_pad(couple, index)):
             assert any(a <= x and y <= b + RELEASE for a, b in in_bed), (x, y)
 
     def test_a_lone_sleeper_leaves_the_other_pad_off(self, couple) -> None:
         left, right = (couple.activities[f"in_bed_{s}"] for s in ("left", "right"))
-        both = _overlap(left, right)
+        both = overlap(left, right)
         left_only = [
             (a, b) for a, b in left if not any(c < b and d > a for c, d in both)
         ]
-        assert _hours(left_only) > 20  # Priya's nights on, Tom's nights alone, and back
+        assert hours(left_only) > 20  # Priya's nights on, Tom's nights alone, and back
         # While only the left side is in bed, the right pad is off apart from tails.
-        stray = _hours(_overlap(left_only, _on(_pad(couple, 2))))
+        stray = hours(overlap(left_only, on(_pad(couple, 2))))
         assert stray < 1.0
 
     def test_both_pads_are_on_when_both_are_in_bed(self, couple) -> None:
         left, right = (couple.activities[f"in_bed_{s}"] for s in ("left", "right"))
-        both = _overlap(left, right)
-        assert _hours(both) > 500
+        both = overlap(left, right)
+        assert hours(both) > 500
         for index in (1, 2):
-            assert (
-                _hours(_overlap(both, _on(_pad(couple, index)))) / _hours(both) > 0.95
-            )
+            assert hours(overlap(both, on(_pad(couple, index)))) / hours(both) > 0.95
 
     def test_the_second_pad_has_its_own_dropouts(self, couple) -> None:
         # Independent streams, so the two sides don't blink together.
-        assert _on(_pad(couple, 1)) != _on(_pad(couple, 2))
+        assert on(_pad(couple, 1)) != on(_pad(couple, 2))
 
 
 class TestWhatThePadSeesThatThePirDoesNot:
@@ -175,23 +144,23 @@ class TestWhatThePadSeesThatThePirDoesNot:
         assert len(awake) > 100
         pir = next(s for s in couple.sensors if s.channel == "motion")
         # The walk in sets it off once; lying there with a tablet doesn't.
-        assert _hours(_overlap(awake, _on(pir))) / _hours(awake) < 0.2
+        assert hours(overlap(awake, on(pir))) / hours(awake) < 0.2
 
     def test_the_pad_sees_all_of_it(self, couple) -> None:
         awake = couple.activities["in_bed_awake"]
-        on = _on(_pad(couple, 1)) + _on(_pad(couple, 2))
-        on.sort()
-        assert _hours(_overlap(awake, on)) / _hours(awake) > 0.95
+        pads = on(_pad(couple, 1)) + on(_pad(couple, 2))
+        pads.sort()
+        assert hours(overlap(awake, pads)) / hours(awake) > 0.95
 
     def test_in_bed_awake_is_a_minute_or_more_not_the_old_fifteen(self, family) -> None:
         awake = family.activities["in_bed_awake"]
-        mean = _hours(awake) / len(awake) * 60
+        mean = hours(awake) / len(awake) * 60
         assert 35 < mean < 80  # the parents lie awake for about 45 minutes
 
     def test_the_mmwave_sees_it_too(self, family) -> None:
         awake = family.activities["in_bed_awake"]
         mm = next(s for s in family.sensors if s.channel == "mmwave")
-        assert _hours(_overlap(awake, _on(mm))) / _hours(awake) > 0.99
+        assert hours(overlap(awake, on(mm))) / hours(awake) > 0.99
 
 
 class TestOtherSensorsAreUntouched:
@@ -210,7 +179,7 @@ class TestOtherSensorsAreUntouched:
             start=START,
             end=START + timedelta(days=30),
         )["bedroom"]
-        plain = _generate("couple", days=30, seed=3)["bedroom"]
+        plain = generate(START, "couple", days=30, seed=3)["bedroom"]
         keep = lambda room: [  # noqa: E731
             (s.entity_id, s.runs, s.samples, s.states)
             for s in room.sensors

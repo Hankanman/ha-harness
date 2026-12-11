@@ -27,7 +27,7 @@ correlation analysis can be held against.
 from __future__ import annotations
 
 from bisect import bisect_right
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 from itertools import pairwise
@@ -76,6 +76,7 @@ from .profiles import (
     Profile,
     area_entities,
 )
+from .spans import complement, intersect, merge
 from .timeline import (
     IN_BED,
     LOADING,
@@ -610,21 +611,6 @@ def _mmwave_runs(
     )
 
 
-def _complement(
-    spans: Sequence[tuple[datetime, datetime]], start: datetime, end: datetime
-) -> list[tuple[datetime, datetime]]:
-    """The parts of ``[start, end)`` outside ascending, merged ``spans``."""
-    gaps: list[tuple[datetime, datetime]] = []
-    moment = start
-    for a, b in spans:
-        if a > moment:
-            gaps.append((moment, min(a, end)))
-        moment = max(moment, b)
-    if moment < end:
-        gaps.append((moment, end))
-    return [(a, b) for a, b in gaps if b > a]
-
-
 def _door_runs(
     spec: ChannelSpec, history: AreaHistory, rng: random.Random, index: int
 ) -> list[Run]:
@@ -669,9 +655,7 @@ def _door_runs(
     elif purpose == "working":
         shut = [(r.start, r.end) for r in history.occupied if rng.random() < 0.6]
     elif purpose == "sleeping":
-        asleep = _merge_spans(
-            (p.start, p.end) for p in history.presence if p.asleep > 0
-        )
+        asleep = merge((p.start, p.end) for p in history.presence if p.asleep > 0)
         shut = [span for span in asleep if rng.random() < 0.85]
         day = start.astimezone(tz).date()
         while day <= end.astimezone(tz).date():
@@ -681,20 +665,20 @@ def _door_runs(
                     (midnight + timedelta(hours=9)).astimezone(UTC),
                     (midnight + timedelta(hours=17)).astimezone(UTC),
                 )
-                shut += _complement(
+                shut += complement(
                     [(r.start, r.end) for r in history.occupied], *daytime
                 )
             day += timedelta(days=1)
     else:
         # Some nights the last one up shuts it.
-        empty = _complement([(r.start, r.end) for r in history.occupied], start, end)
+        empty = complement([(r.start, r.end) for r in history.occupied], start, end)
         for a, b in empty:
             local = a.astimezone(tz)
             if (local.hour >= 22 or local.hour < 2) and (b - a) > timedelta(hours=4):
                 if rng.random() < 0.6:
                     shut.append((a, b))
-    shut = _merge_spans(shut)
-    opened = _complement(shut, start, end)
+    shut = merge(shut)
+    opened = complement(shut, start, end)
     crossings = sorted([*history.entries, *history.exits])
     opened += [(at, at + moment) for at in crossings]
     return _alternating(opened, start, end)
@@ -717,30 +701,12 @@ def _labelled_spans(
     history: AreaHistory, label: str
 ) -> list[tuple[datetime, datetime]]:
     """When someone in the area was doing ``label`` (dinner, breakfast)."""
-    return _merge_spans(
+    return merge(
         (segment.start, segment.end)
         for timeline in history.people.values()
         for segment in timeline
         if segment.place == history.area.slug and segment.label == label
     )
-
-
-def _intersect_spans(
-    first: Sequence[tuple[datetime, datetime]],
-    second: Sequence[tuple[datetime, datetime]],
-) -> list[tuple[datetime, datetime]]:
-    """Where two ascending, merged span lists overlap."""
-    result = []
-    i = j = 0
-    while i < len(first) and j < len(second):
-        a, b = max(first[i][0], second[j][0]), min(first[i][1], second[j][1])
-        if b > a:
-            result.append((a, b))
-        if first[i][1] <= second[j][1]:
-            i += 1
-        else:
-            j += 1
-    return result
 
 
 #: The shortest a seated block or a time away from it lasts.
@@ -851,7 +817,7 @@ def _bed_spans(history: AreaHistory, side: int) -> list[tuple[datetime, datetime
             for s in timeline
             if s.place == history.area.slug and (s.asleep or s.label == IN_BED)
         ]
-    return _merge_spans(spans)
+    return merge(spans)
 
 
 def _pad_runs(
@@ -907,7 +873,7 @@ def _seat_runs(
     mean_on = spec.mean_active_minutes
     mean_off = mean_on * (1.0 - share) / share
     min_stay = timedelta(minutes=spec.min_stay_minutes)
-    awake = _merge_spans((p.start, p.end) for p in history.presence if p.awake > 0)
+    awake = merge((p.start, p.end) for p in history.presence if p.awake > 0)
     used: list[tuple[datetime, datetime]] = []
     detected: list[tuple[datetime, datetime]] = []
     for a, b in awake:
@@ -960,7 +926,7 @@ def _activities(
             }
         if kind in (APPLIANCE_WASHER, APPLIANCE_DRYER):
             return {
-                "laundry": _merge_spans(
+                "laundry": merge(
                     span
                     for label in (
                         LOADING,
@@ -1059,12 +1025,12 @@ def _appliance_runs(
     kinds = history.area.appliances
     kind = kinds[index - 1] if index <= len(kinds) else None
     start, end = history.start, history.end
-    awake = _merge_spans((p.start, p.end) for p in history.presence if p.awake > 0)
+    awake = merge((p.start, p.end) for p in history.presence if p.awake > 0)
     on: list[tuple[datetime, datetime]] = []
     if kind == APPLIANCE_KETTLE:
         breakfast = _labelled_spans(history, "breakfast")
         for a, b in awake:
-            chance = 0.9 if _intersect_spans([(a, b)], breakfast) else 0.3
+            chance = 0.9 if intersect([(a, b)], breakfast) else 0.3
             if rng.random() < chance:
                 boil = a + timedelta(seconds=rng.uniform(20, 240))
                 on.append((boil, boil + timedelta(minutes=rng.uniform(2.5, 4.0))))
@@ -1094,7 +1060,7 @@ def _appliance_runs(
         )
         on = _hob_runs(history, hob_rng)
     elif kind == APPLIANCE_LAMP:
-        lit = _intersect_spans(awake, _dark_spans(history))
+        lit = intersect(awake, _dark_spans(history))
         on = [(a, b + timedelta(minutes=rng.uniform(0.5, 3))) for a, b in lit]
     elif kind == APPLIANCE_SCREEN:
         for a, b in awake:
@@ -1143,7 +1109,7 @@ def _media_runs(
     """
     tz = ZoneInfo(history.time_zone)
     start, end = history.start, history.end
-    awake = _merge_spans((p.start, p.end) for p in history.presence if p.awake > 0)
+    awake = merge((p.start, p.end) for p in history.presence if p.awake > 0)
     playing: list[tuple[datetime, datetime]] = []
     for a, b in awake:
         if rng.random() >= _tv_chance(a.astimezone(tz).hour):
@@ -1160,7 +1126,7 @@ def _media_runs(
             for p in history.presence
             if p.asleep > 0 and p.awake == 0 and rng.random() < 0.05
         )
-    playing = _merge_spans(playing)
+    playing = merge(playing)
 
     runs: list[Run] = []
     states: list[str] = []
@@ -1185,19 +1151,6 @@ def _media_runs(
         runs.append(Run(active=False, start=moment, end=end))
         states.append("off")
     return runs, states
-
-
-def _merge_spans(
-    spans: Iterable[tuple[datetime, datetime]],
-) -> list[tuple[datetime, datetime]]:
-    """Sort and join overlapping spans."""
-    merged: list[tuple[datetime, datetime]] = []
-    for a, b in sorted(spans):
-        if merged and a <= merged[-1][1]:
-            merged[-1] = (merged[-1][0], max(merged[-1][1], b))
-        elif b > a:
-            merged.append((a, b))
-    return merged
 
 
 def _episodes(
@@ -1241,7 +1194,7 @@ def _switched_on(
     Returns:
         The new runs, and their states (empty if ``states`` was).
     """
-    on = _merge_spans(spans)
+    on = merge(spans)
     pieces: list[tuple[Run, str | None]] = []
     for index, run in enumerate(runs):
         label = states[index] if states else None
@@ -1289,7 +1242,7 @@ def _flapping(runs: list[Run], history: AreaHistory, rng: random.Random) -> list
     """Bursts of rapid on/off, a couple a day, over whatever it was reporting."""
     bursts = _episodes(history, rng, per_day=2.0, minutes=(3.0, 15.0))
     active = [(r.start, r.end) for r in runs if r.active]
-    kept = _intersect_spans(active, _complement(bursts, history.start, history.end))
+    kept = intersect(active, complement(bursts, history.start, history.end))
     for a, b in bursts:
         moment, on = a, True
         while moment < b:
@@ -1320,7 +1273,7 @@ def _loses_presence(
             quiet.append((moment, min(moment + length, occupied.end)))
             moment += length + timedelta(seconds=rng.expovariate(rate))
     active = [(r.start, r.end) for r in runs if r.active]
-    kept = _intersect_spans(active, _complement(quiet, history.start, history.end))
+    kept = intersect(active, complement(quiet, history.start, history.end))
     return _alternating(kept, history.start, history.end)
 
 
