@@ -13,7 +13,7 @@ sensors and the people living in it. ``purpose`` names what a room is for
 (``sleeping``, ``food_prep``, ``bathroom`` ...), which the household and the
 environment use to decide who goes there and what the air does.
 
-A profile with a ``household`` is lived in by people (``household.py``):
+A profile with a ``household`` is lived in by people (``household/``):
 areas are occupied by whoever is in them, so the house empties when
 everyone is out, sleep is quiet, and doors open as people pass. A profile
 without one gives each area its own routine chain, the original model.

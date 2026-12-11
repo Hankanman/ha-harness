@@ -7,7 +7,7 @@ did about it -- which backfill then lives through Home Assistant and the
 live simulation carries on from now.
 
 Occupancy comes from one of two places. A profile with a household is lived
-in by people (``household.py``): each area is occupied by whoever is in it,
+in by people (``household/``): each area is occupied by whoever is in it,
 with a head count and how many of them are asleep. A profile without one
 gets a two-state Markov chain per area whose stationary occupancy tracks the
 profile's routine and whose dwell times come from ``mean_visit_minutes``.

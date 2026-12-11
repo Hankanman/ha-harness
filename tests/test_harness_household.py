@@ -361,9 +361,7 @@ class TestSensors:
             empty, [(s.start, s.end) for s in living.pet if not s.asleep]
         )
         pir = self._sensor(living, "motion")
-        caught = intersect(
-            prowling, [(r.start, r.end) for r in pir.runs if r.active]
-        )
+        caught = intersect(prowling, [(r.start, r.end) for r in pir.runs if r.active])
         assert caught, "a PIR that never sees the cat"
         # And the cat is no one: it adds nothing to occupancy.
         assert all(p.awake + p.asleep >= 1 for p in living.presence)
