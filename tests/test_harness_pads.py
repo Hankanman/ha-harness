@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from harness import history, household, score, simulate
+from harness import history, household, houses, score, simulate
 from harness.mock_config import DEVICE_MODELS
 from harness.plugins.aod import SECTIONS
 from harness.profiles import CHANNELS, PROFILES, area_entities
@@ -98,15 +98,15 @@ class TestProfiles:
 
 class TestSides:
     def test_sides_follow_the_order_the_household_lists_its_sleepers(self) -> None:
-        family = household.FAMILY
+        family = houses.FAMILY
         assert bed_side(family, "alex", household.PARENTS_BEDROOM) == 1
         assert bed_side(family, "sam", household.PARENTS_BEDROOM) == 2
-        couple = household.COUPLE
+        couple = houses.COUPLE
         assert bed_side(couple, "priya", household.PARENTS_BEDROOM) == 1
         assert bed_side(couple, "tom", household.PARENTS_BEDROOM) == 2
 
     def test_nobody_else_takes_a_side(self) -> None:
-        family = household.FAMILY
+        family = houses.FAMILY
         # A child sleeps in their own room; and a child climbing in is not on a pad.
         assert bed_side(family, "mia", "small_bedroom") is None
         assert bed_side(family, "leo", household.PARENTS_BEDROOM) is None
@@ -120,8 +120,8 @@ class TestSides:
         assert bed_side(moved, "sam", household.PARENTS_BEDROOM) == 2
 
     def test_a_third_sleeper_gets_no_pad(self) -> None:
-        extra = replace(household.COUPLE.people[0], slug="extra", name="Extra")
-        crowded = replace(household.COUPLE, people=(*household.COUPLE.people, extra))
+        extra = replace(houses.COUPLE.people[0], slug="extra", name="Extra")
+        crowded = replace(houses.COUPLE, people=(*houses.COUPLE.people, extra))
         assert bed_side(crowded, "extra", household.PARENTS_BEDROOM) is None
 
 
@@ -200,7 +200,7 @@ class TestOtherSensorsAreUntouched:
         # difference is the pads, which draw their own streams.
         no_screen = replace(
             PROFILES["couple-pads"],
-            household=household.COUPLE,
+            household=houses.COUPLE,
         )
         pads = history.generate(
             no_screen,
@@ -219,10 +219,10 @@ class TestOtherSensorsAreUntouched:
         assert keep(pads) == keep(plain)
 
     def test_a_household_that_sets_nothing_draws_what_it_always_did(self) -> None:
-        person = household.COUPLE.people[1]
+        person = houses.COUPLE.people[1]
         assert person.bed_screen_minutes == 0.0
         timeline = household.timelines(
-            household.COUPLE,
+            houses.COUPLE,
             start=START,
             end=START + timedelta(days=14),
             time_zone="UTC",

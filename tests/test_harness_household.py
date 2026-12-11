@@ -22,12 +22,14 @@ import yaml
 from harness import (
     history,
     household,
+    houses,
     mock_config,
     simulate,
     storage,
     timeline as contract,
 )
-from harness.household import FAMILY, OUT, Segment
+from harness.household import OUT, Segment
+from harness.houses import FAMILY
 from harness.plugins import aod
 from harness.plugins.aod import (
     CONF_AWAY_MODE_ENTITY,
@@ -807,7 +809,7 @@ def _couple(days: int, seed: str = "test") -> tuple[datetime, datetime, dict]:
     start = TERM_MONDAY.astimezone(UTC)
     end = start + timedelta(days=days)
     people = household.timelines(
-        household.COUPLE, start=start, end=end, time_zone=TZ_NAME, seed=seed
+        houses.COUPLE, start=start, end=end, time_zone=TZ_NAME, seed=seed
     )
     return start, end, people
 
@@ -829,7 +831,7 @@ class TestCoupleLife:
         rooms = {area.slug for area in get_profile("couple").areas}
         _, _, people = _couple(21)
         pet = household.pet_timeline(
-            household.COUPLE,
+            houses.COUPLE,
             start=TERM_MONDAY.astimezone(UTC),
             end=TERM_MONDAY.astimezone(UTC) + timedelta(days=21),
             time_zone=TZ_NAME,
@@ -842,7 +844,7 @@ class TestCoupleLife:
     def test_walks_follow_the_house_plan(self) -> None:
         # Room to room only through a door: the en suite through the
         # bedroom, upstairs through the hall and the landing.
-        doors = {frozenset(pair) for pair in household.COUPLE.doors}
+        doors = {frozenset(pair) for pair in houses.COUPLE.doors}
         _, _, people = _couple(21)
         moves = jumps = 0
         for timeline in people.values():
@@ -876,7 +878,7 @@ class TestCoupleLife:
     def test_the_dog_is_out_only_with_tom(self) -> None:
         start, end, people = _couple(14)
         dog = household.pet_timeline(
-            household.COUPLE, start=start, end=end, time_zone=TZ_NAME, seed="test"
+            houses.COUPLE, start=start, end=end, time_zone=TZ_NAME, seed="test"
         )
         assert "biscuit" not in people
         for stay in dog:
@@ -922,7 +924,7 @@ class TestStableTimelines:
 
     @pytest.mark.parametrize(("name", "seed"), sorted(DIGESTS))
     def test_a_week_is_the_same_week(self, name: str, seed: int) -> None:
-        home = {"family": household.FAMILY, "couple": household.COUPLE}[name]
+        home = {"family": houses.FAMILY, "couple": houses.COUPLE}[name]
         assert _digest(home, seed) == self.DIGESTS[name, seed]
 
 

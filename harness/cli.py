@@ -11,7 +11,6 @@ plugin's own commands are written with.
 from __future__ import annotations
 
 import argparse
-from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 import math
 import os
@@ -21,7 +20,7 @@ import sys
 import time
 from typing import Any
 
-from . import backfill, plugins, score, simulate, snapshots, sources, storage
+from . import backfill, plugins, simulate, snapshots, sources, storage
 from .instance import (
     DEFAULT_PASSWORD,
     DEFAULT_USERNAME,
@@ -332,7 +331,7 @@ def ensure_running(instance: Instance) -> None:
     instance.wait_for_running()
 
 
-def _after(command: str, args: argparse.Namespace, instance: Instance) -> int:
+def after_command(command: str, args: argparse.Namespace, instance: Instance) -> int:
     """Run every installed integration's plugin after a command.
 
     Returns:
@@ -466,87 +465,6 @@ def cmd_restore(args: argparse.Namespace) -> int:
     return start(instance, follow=not args.detach, simulating=not args.no_simulate)
 
 
-def _entity_for(
-    args: argparse.Namespace, instance: Instance
-) -> Callable[[str], str] | None:
-    """Which entity ``score`` grades per area: ``--entity``, else a plugin's."""
-    if args.entity:
-        return score.entity_template(args.entity)
-    for plugin, _notes in instance.plugins():
-        if plugin.occupancy_entity("area") is not None:
-            return lambda slug, plugin=plugin: str(plugin.occupancy_entity(slug))
-    return None
-
-
-def cmd_score(args: argparse.Namespace) -> int:
-    """Grade an instance's occupancy against the truth it was driven with."""
-    instance = Instance.load(instance_path(args))
-    areas = [(area.slug, area.name) for area in instance.profile.areas]
-    try:
-        entity_for = _entity_for(args, instance)
-    except ValueError as err:
-        print(err, file=sys.stderr)
-        return 1
-    if entity_for is None:
-        print(
-            "nothing installed names an occupancy entity per area; pass "
-            "--entity, e.g. --entity 'binary_sensor.{area}_occupied'",
-            file=sys.stderr,
-        )
-        return 1
-    try:
-        scores = score.score_instance(
-            instance.path,
-            areas,
-            entity_for,
-            last_hours=args.hours,
-            min_visit_seconds=args.min_visit,
-        )
-    except FileNotFoundError as err:
-        print(
-            f"nothing to score in {instance.path}: no {err.filename}. Scoring "
-            "needs an instance that lived through backfill or the real-time "
-            "simulation (not --seed-db).",
-            file=sys.stderr,
-        )
-        return 1
-    if (lost := score.missing_history(instance.path)) is not None:
-        print(
-            f"warning: the recorder holds nothing for the last "
-            f"{lost.total_seconds() / 3600:.1f} h of the truth. Its last writes "
-            "were lost, so each area is scored at its last recorded state for "
-            "that stretch. Rebuild the instance.",
-            file=sys.stderr,
-        )
-    print(score.scores_json(scores) if args.json else score.format_scores(scores))
-    return _after("score", args, instance)
-
-
-def cmd_simulate(args: argparse.Namespace) -> int:
-    """Drive a running instance's sensors in real time."""
-    instance = Instance.load(instance_path(args))
-    if not instance.is_running():
-        print(f"{instance.path} is not running; start it first", file=sys.stderr)
-        return 1
-    # --endless is the companion itself; a second replay beside it would
-    # fight it for the same helpers.
-    if not args.endless and instance.simulator_running():
-        print(
-            f"{instance.path} already simulates (pid {instance.meta['simulator_pid']}); "
-            "restart it with --no-simulate to drive it from here, or turn "
-            f"{simulate.PAUSE_SWITCH} on to pause it",
-            file=sys.stderr,
-        )
-        return 1
-    simulate.run(
-        instance,
-        hours=None if args.endless else args.hours,
-        speed=args.speed,
-        seed=args.seed,
-    )
-    return 0
-
-
 def cmd_info(args: argparse.Namespace) -> int:
     """Print what an instance is and whether it is running."""
     instance = Instance.load(instance_path(args))
@@ -563,22 +481,6 @@ def cmd_info(args: argparse.Namespace) -> int:
         for table, count in rows.items():
             if count:
                 print(f"  {table:13s} {count} rows")
-    return 0
-
-
-def cmd_profiles(args: argparse.Namespace) -> int:
-    """List the available profiles."""
-    del args
-    for name in sorted(PROFILES):
-        profile = PROFILES[name]
-        marker = " (default)" if name == DEFAULT_PROFILE else ""
-        print(f"{colour(name, BOLD)}{marker}")
-        print(f"  {profile.description}")
-        for area in profile.areas:
-            channels = ", ".join(
-                f"{channel}x{count}" for channel, count in area.channels.items()
-            )
-            print(f"    {area.name:14s} {area.purpose:12s} {channels}")
     return 0
 
 
@@ -666,58 +568,6 @@ def build_parser(available: dict[str, Plugin] | None = None) -> argparse.Argumen
     add_target_arguments(destroy)
     destroy.set_defaults(func=cmd_destroy)
 
-    sim = subparsers.add_parser(
-        "simulate",
-        help="drive a running instance's sensors in real time, following each "
-        "area's routine",
-    )
-    add_target_arguments(sim)
-    sim.add_argument(
-        "--hours", type=float, default=24.0, help="simulated hours (default 24)"
-    )
-    sim.add_argument(
-        "--endless",
-        action="store_true",
-        help="run until stopped (what start launches alongside an instance)",
-    )
-    sim.add_argument(
-        "--speed",
-        type=positive_float,
-        default=1.0,
-        help="simulated seconds per real second (default 1, real time)",
-    )
-    sim.add_argument("--seed", default=None, help="random seed (default: fresh)")
-    sim.set_defaults(func=cmd_simulate)
-
-    grade = subparsers.add_parser(
-        "score",
-        help="grade each area's occupancy against the truth the harness drove",
-    )
-    add_target_arguments(grade)
-    grade.add_argument(
-        "--entity",
-        default=None,
-        help=(
-            "the entity to grade per area, with {area} for its slug (default: "
-            "the installed integration's, from its plugin)"
-        ),
-    )
-    grade.add_argument(
-        "--hours",
-        type=positive_float,
-        default=None,
-        help="score only the last N hours (default: everything covered)",
-    )
-    grade.add_argument(
-        "--min-visit",
-        type=float,
-        default=0.0,
-        help="leave out visits shorter than this many seconds (walks through)",
-    )
-    grade.add_argument("--json", action="store_true", help="print JSON")
-    grade.set_defaults(func=cmd_score)
-    commands["score"] = grade
-
     snap = subparsers.add_parser(
         "snapshot",
         help="save an instance's lived history to instances/snapshots/ "
@@ -765,9 +615,6 @@ def build_parser(available: dict[str, Plugin] | None = None) -> argparse.Argumen
     add_target_arguments(info)
     info.set_defaults(func=cmd_info)
 
-    profiles = subparsers.add_parser("profiles", help="list the available profiles")
-    profiles.set_defaults(func=cmd_profiles)
-
     tui_parser = subparsers.add_parser(
         "tui", help="open the terminal UI: build, run, watch and score instances"
     )
@@ -783,10 +630,16 @@ def build_parser(available: dict[str, Plugin] | None = None) -> argparse.Argumen
     )
     plugin_list.set_defaults(func=cmd_plugins)
 
+    # The harness's own parts have commands too, whatever else is on offer.
+    own = {part.name: part for part in plugins.parts(["household"])}
+    for plugin in {**own, **available}.values():
+        plugin.add_commands(subparsers, available)
+    # The household's ``score`` takes other plugins' options too.
+    if "score" in subparsers.choices:
+        commands["score"] = subparsers.choices["score"]
     for plugin in available.values():
         for name, command in commands.items():
             plugin.add_command_arguments(name, command)
-        plugin.add_commands(subparsers, available)
 
     return parser
 

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from harness import history, household, score, simulate
+from harness import history, household, houses, score, simulate
 from harness.profiles import APPLIANCE_HOB, PROFILES, area_entities
 
 START = datetime(2026, 3, 2, tzinfo=UTC)
@@ -76,7 +76,7 @@ class TestProfile:
             for slug, p in people.items()
             if slug not in ("alex", "sam")
         )
-        assert not any(p.steps_out_cooking for p in household.FAMILY.people)
+        assert not any(p.steps_out_cooking for p in houses.FAMILY.people)
 
 
 class TestCookingStepsOut:
@@ -104,7 +104,7 @@ class TestCookingStepsOut:
 
     def test_a_household_that_sets_nothing_never_steps_out(self) -> None:
         timeline = household.timelines(
-            household.FAMILY,
+            houses.FAMILY,
             start=START,
             end=START + timedelta(days=30),
             time_zone="UTC",

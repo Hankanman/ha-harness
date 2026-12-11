@@ -37,7 +37,8 @@ import random
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from .timeline import (
+# Part of what a household is described with, so offered from here too.
+from .timeline import (  # noqa: F401
     ELSEWHERE,
     IN_BED,
     LOADING,
@@ -290,80 +291,6 @@ PET = "pet"
 DOG = "dog"
 
 
-# Both sleep sensor kinds the integration reads, and one person without a
-# phone, whose person entity is "unknown" (sleep is then trusted alone).
-FAMILY = Household(
-    name="two adults, children of 5 and 11, and a 19-year-old student",
-    people=(
-        Person(
-            "alex",
-            "Alex",
-            44,
-            OFFICE_PARENT,
-            PARENTS_BEDROOM,
-            sleep_sensor=SLEEP_CONFIDENCE,
-        ),
-        Person(
-            "sam",
-            "Sam",
-            42,
-            SCHOOL_RUN_PARENT,
-            PARENTS_BEDROOM,
-            sleep_sensor=SLEEP_BINARY,
-        ),
-        Person(
-            "mia",
-            "Mia",
-            5,
-            INFANT,
-            "small_bedroom",
-            phone=False,
-            sleep_sensor=SLEEP_BINARY,
-        ),
-        Person(
-            "leo",
-            "Leo",
-            11,
-            SECONDARY,
-            "back_bedroom",
-            sleep_sensor=SLEEP_BINARY,
-        ),
-        Person(
-            "jordan",
-            "Jordan",
-            19,
-            STUDENT,
-            "loft_room",
-            sleep_sensor=SLEEP_CONFIDENCE,
-        ),
-    ),
-    visitors=(
-        # Thursday mornings, while the house is otherwise empty: occupied,
-        # with every phone saying nobody's home.
-        Person("cleaner", "The cleaner", 50, CLEANER, "", phone=False),
-        Person("grandma", "Grandma", 72, GUEST, "", phone=False),
-        Person("grandad", "Grandad", 74, GUEST, "", phone=False),
-        Person(
-            "leos_friend",
-            "Leo's friend",
-            11,
-            SECONDARY_FRIEND,
-            "back_bedroom",
-            phone=False,
-        ),
-        Person(
-            "mias_friend",
-            "Mia's friend",
-            5,
-            INFANT_FRIEND,
-            "small_bedroom",
-            phone=False,
-        ),
-    ),
-    pets=(Person("pepper", "Pepper the cat", 4, PET, PARENTS_BEDROOM, phone=False),),
-)
-
-
 # The couple's house: two floors, laid out unlike the family's. Downstairs a
 # hall, an open-plan kitchen and living room, and a WC; upstairs a landing,
 # the bedroom with its en suite, an office and a guest room.
@@ -374,51 +301,6 @@ LANDING = "landing"
 ENSUITE = "ensuite"
 OFFICE = "office"
 GUEST_ROOM = "guest_room"
-
-COUPLE = Household(
-    name="a nurse on rotating day and night shifts, a partner working from home, and a dog",
-    people=(
-        Person(
-            "priya",
-            "Priya",
-            36,
-            SHIFT_WORKER,
-            PARENTS_BEDROOM,
-            sleep_sensor=SLEEP_BINARY,
-        ),
-        Person("tom", "Tom", 39, HOME_WORKER, PARENTS_BEDROOM),
-    ),
-    visitors=(
-        # The same cleaner's Thursday mornings, with Tom working upstairs.
-        Person("cleaner", "The cleaner", 50, CLEANER, "", phone=False),
-        # Friends round on some Sunday afternoons.
-        Person("friend", "A friend", 38, GUEST, "", phone=False),
-    ),
-    # Sleeps in the kitchen, follows Tom up to the office, out on the walks.
-    pets=(Person("biscuit", "Biscuit the dog", 6, DOG, LIVING_KITCHEN, phone=False),),
-    places={
-        HALLWAY: HALL,
-        KITCHEN: LIVING_KITCHEN,
-        LIVING_ROOM: LIVING_KITCHEN,
-        BATHROOM: ENSUITE,
-        STUDY: OFFICE,
-        # The cleaner's round: the family's other rooms are the guest room
-        # here, or nowhere a sensor sees.
-        "small_bedroom": GUEST_ROOM,
-        "back_bedroom": ELSEWHERE,
-        "loft_room": ELSEWHERE,
-    },
-    doors=(
-        (HALL, LIVING_KITCHEN),
-        (HALL, WC),
-        (HALL, LANDING),
-        (LIVING_KITCHEN, ELSEWHERE),  # the garden, through the back door
-        (LANDING, PARENTS_BEDROOM),
-        (LANDING, OFFICE),
-        (LANDING, GUEST_ROOM),
-        (PARENTS_BEDROOM, ENSUITE),
-    ),
-)
 
 
 # --- The shared day ---------------------------------------------------------

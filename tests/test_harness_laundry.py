@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from harness import history, household, score, simulate
+from harness import history, household, houses, score, simulate
 from harness.profiles import APPLIANCE_DRYER, APPLIANCE_WASHER, PROFILES, area_entities
 
 START = datetime(2026, 3, 2, tzinfo=UTC)  # a Monday
@@ -74,7 +74,7 @@ class TestProfile:
         assert not any(
             p.does_laundry for slug, p in people.items() if slug not in ("alex", "sam")
         )
-        assert not any(p.does_laundry for p in household.FAMILY.people)
+        assert not any(p.does_laundry for p in houses.FAMILY.people)
 
 
 class TestWashingDays:
@@ -165,7 +165,7 @@ class TestOtherSensorsAreUntouched:
 
     def test_a_household_that_sets_nothing_never_does_the_laundry(self) -> None:
         timeline = household.timelines(
-            household.FAMILY,
+            houses.FAMILY,
             start=START,
             end=START + timedelta(days=30),
             time_zone="UTC",

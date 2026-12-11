@@ -37,7 +37,7 @@ from harness import (
     snapshots,
     storage,
 )
-from harness.plugins import devices
+from harness.plugins import devices, household as household_plugin
 from harness.profiles import (
     CHANNELS,
     FAULT_SILENT,
@@ -998,9 +998,9 @@ class TestSimulate:
         monkeypatch.setattr(simulate, "run", lambda *a, **k: ran.append(a))
 
         args = parser().parse_args(["simulate", "--dir", str(made.path)])
-        assert harness_cli.cmd_simulate(args) == 1
+        assert household_plugin.cmd_simulate(args) == 1
         assert ran == []
         # The companion itself (--endless) is let through.
         args = parser().parse_args(["simulate", "--dir", str(made.path), "--endless"])
-        assert harness_cli.cmd_simulate(args) == 0
+        assert household_plugin.cmd_simulate(args) == 0
         assert len(ran) == 1
