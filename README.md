@@ -40,7 +40,7 @@ to open the terminal UI, or just a shell with the environment activated.
 `--check` only reports; `--yes` answers every question for you and never opens
 anything. Without activating, use `uv run harness`.
 
-The [guide](https://github.com/Hankanman/ha-harness/blob/main/docs/guide.md)
+The [guide](https://github.com/Hankanman/HA-Harness/blob/main/docs/guide.md)
 covers profiles, sources, plugins, backfill, snapshots, live simulation and
 scoring.
 
