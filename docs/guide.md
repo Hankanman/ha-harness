@@ -17,9 +17,9 @@ single recursive delete.
 
 ```bash
 uv run harness new                                  # plain Home Assistant, started
-uv run harness new --name home --profile house      # five areas, 14 days lived
+uv run harness new --name mine --profile family     # nine rooms, 14 days lived
 uv run harness new --name rel --with aod@latest     # an occupancy source, and a house for it
-uv run harness new --name mine --profile house --with path/to/custom_components/my_thing
+uv run harness new --name mine --profile family --with path/to/custom_components/my_thing
 uv run harness profiles
 ```
 
@@ -48,7 +48,7 @@ On its own the harness builds plain Home Assistant. The house is made of
 parts, installed when asked for: `household` (the people, and what `--profile`
 chooses), which is built on `devices` (rooms and mock sensors), which is built
 on `backfill` (the days of history). `--profile` installs them, as does a
-plugin that requires a house, like `aod`, which then gets the `house` profile.
+plugin that requires a house, like `aod`, which then gets the `family` profile.
 A path to an integration gets no house unless `--profile` is given.
 
 Without `--with`, `new` installs what the `pyproject.toml` in the directory
@@ -79,9 +79,11 @@ so only run it in a project you trust.
 
 ### Your own houses
 
-A plugin's `profiles()` adds houses to `new --profile` and `harness profiles`.
-Keep a description of a real home outside any public repository: it says when
-the house is empty.
+The simplest way to describe a house is a YAML file, which anyone can share
+(see [Profile files](#profile-files)). A house can also be code: a plugin's
+`profiles()` adds houses to `new --profile` and `harness profiles`. Keep a
+description of a real home that says when it is empty out of any public
+repository.
 
 ```toml
 [tool.harness.plugins]
@@ -189,6 +191,84 @@ a child process, so it behaves exactly as the command line does, and its output
 is on the Activity tab. Keys that can't apply to the highlighted instance are
 greyed out in the footer.
 
+## Profile files
+
+A house is a YAML file. `harness/house/profiles/home.yaml` is a complete,
+worked example: two adults, three dogs and a dog walker.
+
+```bash
+uv run harness new --name mine --profile ./my-house.yaml   # a file
+uv run harness new --name mine --profile home              # a bundled one
+```
+
+Every `.yaml` or `.yml` file in a `profiles/` folder of the project (where you
+run `harness`) is offered by name, next to the bundled ones. A name is
+lower-case letters, digits and `-`, and can't reuse another profile's. An
+instance built from a file keeps its own copy (`profile.yaml`), so it still
+opens if the file moves.
+
+```yaml
+name: my-house
+description: Sam and a dog
+rooms:
+  lounge:                       # the key is the room's slug
+    purpose: social             # what it is for
+    floor: ground               # ground, first or loft
+    volume: 40                  # m³, for the air
+    sensors: {motion: 1, temperature: 1}
+    adjacent: [hall]            # optional; entrance: true marks the front door
+    appliances: [oven]          # optional; damp: 16 for a bathroom that stays humid
+layout:
+  unsensored: [utility]         # rooms people use that have no sensors
+  places: {living_room: lounge} # generic names a profile may use
+  doors: [[hall, lounge]]       # [a, b]; "elsewhere" is the garden or street
+  shut_to_pets: [utility]
+week: {}                        # draws shared by everyone, below
+people: [...]                   # residents
+visitors: [...]                 # optional: come and go (a dog walker)
+pets: [...]                     # optional
+```
+
+A resident has `id`, `name`, `bedroom`, `routine`, and optionally `sleep`
+(`confidence`, `binary` or `none`), `phone`, `does_laundry`, `age` and
+`weights` (how likely they are to be in each room when at home, one set, or
+one each for `morning`, `day`, `evening` and `late`). A pet has `id`, `name`,
+`follows` (who it keeps company with), `bedroom` and `weights`.
+
+### Routines
+
+A routine is a list of blocks, applied in the order written. Every key of a
+block is read in order too:
+
+| Key | Meaning |
+|---|---|
+| `when` | Conditions, all of which must hold: `weekday` (`mon-fri`, `[sat, sun]`), `weekend` (true on bank holidays), `school`, `week` (a name from `week`), `not`, `any`. |
+| `chance` | A probability, 0 to 1. |
+| `let` | Names for times: `{up: "07:45 ±10m"}`. |
+| `wake`, `bed` | When they get up and fall asleep. A resident must set both every day. |
+| `out` | Time away: `{label: London, from: "07:12 ±20m", until: "18:54 ±30m"}`; `with_pets: true` takes the pets. |
+| `stays` | Time at home: `{room: study, label: work, from: "08:48", until: "12:24"}` or `for: 20m`, with an optional `chance`. |
+| `present`, `absent` | For visitors: when they are about, or `absent: elsewhere`. |
+| `first` | A list of blocks; only the first whose `when` and `chance` hold applies. It is the way to write "otherwise". |
+
+A time is a clock time (`"06:24"`, in quotes), or a name set by `let`, `wake`
+or `bed`, with minutes added or taken off (`"wake + 3m"`, `"up - 1h30m"`), then
+`±` the jitter's standard deviation (`"19:00 ±8m"`). Past `"24:00"` is after
+midnight; days run from 4:00 to 28:00. Labels in `stays` and `out` appear in
+the simulation's truth (`in bed`, `shower`, `bath`, `tv`...), and the harness
+treats `shower` and `bath` as wet.
+
+The `week` section is drawn once a week and shared by everyone who uses the
+name: `{london: {pick: mon-fri, count: {1: 4, 2: 4, 3: 2}}}` for some days of
+the week, `{early: {one_of: [wed, thu]}}` for one day, `{away: {chance: 0.17}}`
+for a week that is or isn't. Read one with `when: {week: london}`.
+
+Every day of the routine is drawn from the seed and the date alone, like the
+rest of the simulation, so a history is repeatable. A mistake in a file is
+reported with where it is (`people[0].routine[2].stays[1].room: no room
+'attic'`), and every routine is tried on 400 days when it is loaded, to catch
+one that leaves a resident without a wake or bed time.
+
 ## Profiles
 
 A profile declares which areas exist, which mock sensors each has, and how
@@ -197,40 +277,29 @@ for an instance: the generated YAML, the seeded config entry and the
 synthesised history are all derived from it, so adding a channel to a profile
 adds it in all three places.
 
+Four houses ship with the harness, each a [YAML file](#profile-files) in
+`harness/house/profiles/` that doubles as a worked example:
+
 | Profile | Contents |
 | --- | --- |
-| `minimal` | One social area, motion only. Fastest to boot. |
-| `single` | One area with every channel. For sensor-group and preview work. |
-| `house` | Five adjacent areas covering every purpose, lived in by the [household](#the-household). The default. |
-| `showcase` | The house with misbehaving sensors, for the Occupancy page (see [Faults](#faults)): one never fires, one is offline (turn on `input_boolean.mock_bedroom_window_1_online` to bring it back), one drops out, one sticks on and one flaps. Pair with `--days 30` and `simulate`. |
-| `family` | Nine areas, one for every room the household uses (the three children's bedrooms and the study as well), with away mode pointed at the household's vacation switch. |
-| `family-desk` | `family` with a [PC-in-use sensor](#what-the-sensors-do) (`binary_sensor.study_desk_1`) at the Study desk, beside the PIR and a 30 s mmWave (`study_mmwave_1`) in place of the slow one. Every other room is `family`'s, byte for byte. The parent who works there does so about two weekdays in five. |
-| `family-desk-nopir` | `family-desk` without the Study's PIR: the desk and one room-wide mmWave, as in a real Study. About a quarter of the mmWave's onsets in a work stay have nothing else on, the case that a partial-coverage sensor vetoing a lone onset (#798) fails. |
-| `couple-desk` | `couple` with the same desk in the Office (`binary_sensor.office_desk_1`), where the partner works from home every weekday: a dense run of work stays. |
-| `couple-desk-nopir` | `couple-desk` without the Office's PIR: the desk (`binary_sensor.office_desk_1`) and one room-wide mmWave (`office_mmwave_1`), so no PIR-kind channel exists. The mmWave's phantom detections in the empty room (about 650 in 180 days) are most of its onsets, so the desk is on at about one in five of them. |
-| `couple-desk-nopir-steady` | `couple-desk-nopir` with a phantom-free mmWave (`office_mmwave_steady_1`, channel `mmwave_steady`): the desk is on at about half of the mmWave's onsets (three in four of the work stays', the rest being the dog, which it still sees, and the Office used outside work). |
-| `family-pads` | `family` with a pressure pad under each side of the parents' bed (`binary_sensor.bedroom_bed_pad_1` left, `_2` right), and the parents lying in bed awake on a tablet for about 45 minutes before sleep. The household's evenings change with it, so the other rooms are not `family`'s byte for byte. |
-| `family-bathroom-pir` | `family` with the bathroom's mmWave removed, leaving a PIR (`binary_sensor.bathroom_motion_1`), a door (`bathroom_door_1`) and humidity. Someone washing or sitting is still, so the PIR goes quiet while they are in, and the door is shut behind them (about nine stays in ten) and never left shut in an empty bathroom: a closed door is the only evidence of someone in a quiet room, about 60% of the time the bathroom is occupied. Every other room is `family`'s byte for byte. |
-| `family-laundry` | `family` with a utility room off the kitchen (`utility`): a PIR (`binary_sensor.utility_motion_1`), a washing machine (`utility_appliance_1`) and a dryer (`utility_appliance_2`), device class power. A parent washes on their days at home (the school-run parent Monday, Wednesday and Friday, the other on Saturday): loads the washer mid-morning, moves the wash to the dryer an hour and a half later and takes it out an hour and three quarters after that, six minutes a visit. The machines run (55-85 min and 70-100 min) with nobody in the room. The parents' days change with it, so the rooms they use and the study are not `family`'s byte for byte; the children's bedrooms and the loft are. |
-| `family-seats` | `family` with pressure sensors on seats: the living room sofa (`binary_sensor.living_room_sofa_1`), the bathroom's toilet seat (`bathroom_toilet_seat_1`) and the kitchen's dining chair (`kitchen_chair_1`). Each is on for a few minutes at a time while someone sits and covers only part of a stay. Every other sensor and room is `family`'s byte for byte. |
-| `family-damp-bathroom` | `family` with a bathroom that is always damp: its humidity sits 16 points above a dry room's (about 68% with nobody in, higher with someone), so high humidity says nothing about a shower. Its truth records each shower and bath (`showering`, `bathing`), and everything else is a short visit, so you can see whether an integration mistakes a visit for a wash (`score --washing`). Only the bathroom's humidity changes: every other room is `family`'s byte for byte. |
-| `family-hob` | `family` with a hob in the kitchen (`binary_sensor.kitchen_appliance_4`, device class power): its element cycles on for 20 s to 2 min and off for 10 to 60 s through the forty minutes of cooking before dinner, while the cook (Alex on weekends, Sam on weekdays) steps out to the living room once or twice for five to nine minutes, leaving it going. The cooks' evenings change with it, so the rooms they use (kitchen, living room, hallway, bathroom, bedroom) are not `family`'s byte for byte; the children's rooms and the study are. |
-| `family-mmwave-stuck` | `family` with the living room mmWave (`binary_sensor.living_room_mmwave_1`) stuck on for two to eight hours about every third day, empty room or not. Everything else is `family` byte for byte. |
-| `family-mmwave-drops` | `family` with the same mmWave reporting nobody there for two to ten minutes, about every other hour the room is occupied. Everything else is `family` byte for byte. |
-| `couple-pads` | `couple` with the same pair of pads. The bedroom has a PIR and no mmWave, so only the pad sees a sleeper, and the nurse's night shifts leave the other side to sleep alone. |
+| `family` | Nine rooms, one for each the [household](#the-household) uses, lived in by a family of five on the harness's built-in roles. The default; away mode is pointed at the household's vacation switch. A TV comes on by itself twice a day, a kitchen sensor drops out and the dishwasher sticks on now and then (see [Faults](#faults)). |
+| `couple` | Eight rooms on two floors, laid out and fitted unlike the family's (no mmWave downstairs, a PIR-only bedroom, an mmWave-only en suite): a nurse on rotating shifts, a partner working from home and a dog. |
+| `home` | A real two-storey house, with three dogs, a dog walker and two adults whose weeks are written out in the file's own [routine language](#routines). |
+| `minimal` | One social room, motion only, and nobody living there. Fastest to boot. |
 
-Each household's people, rooms and profiles are in one file under
-`harness/house/families/`; what they are made of is in `harness/house/`, and
-`harness.profiles` offers both. A room is a `Room`, fitted with sensors by
-`Room.fitted`. Adding a profile is a `Profile` entry in a household's
-`PROFILES`; adding a sensor class is a `ChannelSpec` in `CHANNELS`; a
-misbehaving sensor is a `Fault` on its area (`silent` or `offline`). Faults
-live in their own profile so `house` stays a clean baseline.
+Anything else is a file of your own. A single change to a house (a desk sensor,
+a pressure pad, a hob, a flaky mmWave, a damp bathroom) is a few lines on one
+room; the harness's tests build their variants of the shipped houses that
+way (`tests/variants.py`), one change at a time.
+
+A room is fitted with sensors from `CHANNELS`, and a misbehaving sensor is a
+`faults` entry on its room (`silent`, `offline`, `dropouts`, `stuck`,
+`flapping`, `loses_presence` or `timer`).
 
 ### The household
 
-`house`, `showcase` and `family` are lived in by a family of five
-(`harness/house/families/family.py`): two working parents, a five-year-old at primary
+`family` is lived in by a family of five
+(`harness/house/profiles/family.yaml`): two working parents, a five-year-old at primary
 school, an eleven-year-old at secondary school, and a nineteen-year-old at
 university with a part-time job. The harness models the people, not the rooms:
 
@@ -269,7 +338,7 @@ university with a part-time job. The harness models the people, not the rooms:
   walking in and while it prowls, and an mmWave sometimes sees it.
 
 An area is occupied by whoever's place matches its slug. A room the profile
-has no area for (the children's rooms in `house`) is still home, just
+has no area for (the children's rooms in a house that doesn't list them) is still home, just
 unseen, as in a real house where not every room has a sensor.
 
 ### What the sensors do
@@ -330,7 +399,7 @@ presence sensors. The harness models each as the hardware behaves:
   the odd dropout on a sleeper.
 - **mmWave without phantoms** (`mmwave_steady`): the same sensor with no
   phantom detections in an empty room, so nearly every on-run is someone (or
-  the dog) really there. `couple-desk-nopir-steady` uses it.
+  the dog) really there. A room that has it is a few lines of YAML.
 - **mmWave with a long unoccupied delay** (`mmwave_slow`): the same, holding
   the room for ten minutes after it empties, as users set to stop lights
   going off on them (#697).
@@ -343,7 +412,7 @@ presence sensors. The harness models each as the hardware behaves:
   PIR and mmWave see them throughout, which is the point: it is on while the
   room is occupied only some of the time. Tune it with `onset_share`,
   `p_active_occupied`, `mean_active_minutes` and `release_seconds` on its
-  `ChannelSpec`. `family-desk`, `family-desk-nopir` and `couple-desk` carry it.
+  `ChannelSpec`. The desk variants in `tests/variants.py` carry it.
 - **Seat pressure sensors** (`sofa`, `chair`, `toilet_seat`, device class
   `occupancy`): on in short bursts while someone sits (about six minutes on
   the sofa, ten on a chair, two and a half on the toilet seat), off whenever
@@ -351,8 +420,8 @@ presence sensors. The harness models each as the hardware behaves:
   occupied time of a living room, a third of a kitchen's, 60% of a
   bathroom's. Each is used in a share of the stays long enough to sit through
   (85% for the sofa, 50% for the chair, 70% for the toilet seat), clears
-  within seconds of the weight going, and ignores a pet. `family-seats`
-  carries them.
+  within seconds of the weight going, and ignores a pet. The seats variant
+  in `tests/variants.py` carries them.
 - **Bed pads** (`bed_pad`, two per bed, device class `occupancy`): index 1 is
   the left side, 2 the right, in the order the household lists the people who
   sleep there. Each is on only while the person on its side is in bed, asleep
@@ -362,7 +431,7 @@ presence sensors. The harness models each as the hardware behaves:
   minute, clears a minute after they get up, and now and then loses a sleeper
   who turns over, for a few minutes. Someone lying awake barely moves, so the
   room's PIR sees almost none of it (it fires once as they walk in), while the
-  mmWave and the pad see all of it. `family-pads` and `couple-pads` carry it.
+  mmWave and the pad see all of it. The pads variants in `tests/variants.py` carry it.
 
 mmWave is where real homes put it: the living room (alongside its PIRs),
 the bathroom (where a shower screen blinds the PIR, #676), the parents'
@@ -392,7 +461,7 @@ The household also gets the devices a real family has:
 
 The entry's people option sets everyone up for sleep detection whose
 bedroom the profile has an area for, with their person entity and sleep
-sensor: Alex and Sam in `house` and `showcase`, all five in `family`. That
+sensor: all five in `family`, Priya in `couple`. That
 covers both sleep sensor kinds, and Mia's `unknown` person exercises the
 path where presence can't be told and the sleep sensor is trusted alone.
 `family` also points away mode at `binary_sensor.vacation_mode`.
@@ -430,17 +499,18 @@ are on floors (ground, first, loft).
 
 ### Faults
 
-`showcase` has sensors that misbehave, as real ones do:
+`family` has a few sensors that misbehave, as real ones do, and any room
+can be given more with `faults` (the tests' showcase house has one of each):
 
 | Fault | What it does | Where |
 | --- | --- | --- |
-| `silent` | Never fires; seeded idle all along. | hallway door 2 |
-| `offline` | Unavailable from the start; turn on its `_online` helper to bring it back. | bedroom window |
+| `silent` | Never fires; seeded idle all along. | the tests' showcase house: hallway door 2 |
+| `offline` | Unavailable from the start; turn on its `_online` helper to bring it back. | the tests' showcase house: bedroom window |
 | `dropouts` | Drops off the network for half a minute to ten minutes, a couple of times a day. | kitchen motion 2 (and in `family`) |
-| `stuck` | Sticks on for hours every few days. | living room appliance 2; in `family`, the kitchen dishwasher (appliance 3); `family-mmwave-stuck`: living room mmWave |
-| `flapping` | Bursts of on/off every few seconds for a few minutes, a couple of times a day. | bathroom door |
-| `loses_presence` | Reports nobody there for two to ten minutes at a time, about every other hour the room is occupied. It only removes what the sensor reported, so it never comes on in an empty room. | `family-mmwave-drops`: living room mmWave |
-| `timer` | Also comes on by itself 09:30–11:00 and 13:30–15:00 every day, whoever is home: a TV on a timer, for away mode to see through. | `family` only: living room media |
+| `stuck` | Sticks on for hours every few days. | `family`: the kitchen dishwasher (appliance 3) |
+| `flapping` | Bursts of on/off every few seconds for a few minutes, a couple of times a day. | the tests' showcase house: bathroom door |
+| `loses_presence` | Reports nobody there for two to ten minutes at a time, about every other hour the room is occupied. It only removes what the sensor reported, so it never comes on in an empty room. | none shipped; the tests' mmWave variant puts it on the living room |
+| `timer` | Also comes on by itself 09:30–11:00 and 13:30–15:00 every day, whoever is home: a TV on a timer, for away mode to see through. | `family`: living room media |
 
 A fault draws from its own random stream, so faulting a sensor leaves every
 other sensor's history as it was.
@@ -464,7 +534,7 @@ everything else with their real code. (A plugin may instead offer
 `--seed-db`, writing the history straight into its integration's store.)
 
 With a household, occupancy comes from the people (see
-[The household](#the-household)). Without one (`minimal`, `single`), it is
+[The household](#the-household)). Without one (`minimal`), it is
 generated per area as a two-state Markov chain from the profile's routine.
 Either way, every sensor is a second chain conditioned on that occupancy,
 with its own dwell time.
@@ -559,9 +629,9 @@ speed. It refuses while a companion runs (they would fight over the same
 helpers), so start the instance with `--no-simulate` for that:
 
 ```bash
-uv run harness new --name showcase --profile showcase --days 30 --detach   # simulating
-uv run harness start --name showcase --no-simulate --detach
-uv run harness simulate --name showcase --speed 30   # 30x, for a quick look
+uv run harness new --name lived --profile family --days 30 --detach   # simulating
+uv run harness start --name lived --no-simulate --detach
+uv run harness simulate --name lived --speed 30   # 30x, for a quick look
 ```
 
 Each run uses a fresh seed (or `--seed` to repeat one) and stops cleanly on
@@ -633,7 +703,7 @@ is damp, or miss a real shower. `score --washing` grades that, from the
 `showering` and `bathing` truth and the entity's state, which is the activity's name:
 
 ```bash
-uv run harness new --name damp --profile family-damp-bathroom --with aod
+uv run harness new --name damp --profile ./damp-family.yaml --with aod   # a family file whose bathroom has damp: 16
 uv run harness score --name damp --washing 'sensor.{area}_detected_activity'
 ```
 
@@ -643,7 +713,7 @@ uv run harness score --name damp --washing 'sensor.{area}_detected_activity'
 | `delay` | Median time from a wash starting to being named. |
 | `visits`, `mistaken`, `share` | Short visits (20 minutes or less) that were not a wash, how many it named a shower or a bath, and that as a share. |
 
-A room is damp by `AreaSpec.damp` (or `Room.damp`): percentage points its humidity
+A room is damp by `damp:` in its file (`AreaSpec.damp`): percentage points its humidity
 sits above a dry room's all day. It is only humidity; a damp room's temperature is
 not modelled.
 

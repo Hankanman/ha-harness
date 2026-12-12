@@ -58,7 +58,7 @@ class OccupancySpec:
         return min(1.0, max(0.0, value))
 
 
-def _routine(
+def day_routine(
     *, night: float, morning: float, day: float, evening: float
 ) -> tuple[float, ...]:
     """Build an hourly routine from four coarse parts of the day.

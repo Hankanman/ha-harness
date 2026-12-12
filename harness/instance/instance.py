@@ -11,10 +11,10 @@ from typing import Any
 
 from .. import plugins
 from ..plugins import BuildContext, Plugin
-from ..profiles import DEFAULT_PROFILE, get_profile
+from ..profiles import DEFAULT_PROFILE, ProfileError, resolve_profile
 from ..sources import Source
 from . import build
-from .base import MARKER, InstanceError, free_port
+from .base import MARKER, PROFILE_FILE, InstanceError, free_port
 from .integrations import Installed
 
 
@@ -88,7 +88,12 @@ class Instance(Installed):
             cls._remove_tree(path)
 
         builtins, integrations = build.parts_for(profile_name, integrations)
-        profile = get_profile(profile_name or DEFAULT_PROFILE) if builtins else None
+        try:
+            profile = (
+                resolve_profile(profile_name or DEFAULT_PROFILE) if builtins else None
+            )
+        except ProfileError as err:
+            raise InstanceError(str(err)) from err
         port = port or free_port()
 
         path.mkdir(parents=True)
@@ -137,6 +142,13 @@ class Instance(Installed):
                 "until": until.isoformat() if until is not None else None,
             },
         )
+        if (
+            profile is not None
+            and profile_name
+            and profile_name.endswith((".yaml", ".yml"))
+        ):
+            # Built from a file: keep a copy, so the instance never needs it again.
+            _ = shutil.copyfile(profile_name, path / PROFILE_FILE)
         instance.save()
         for builtin in builtins:
             builtin.after_create(instance, base)

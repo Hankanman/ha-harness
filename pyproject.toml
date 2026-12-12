@@ -28,6 +28,7 @@ dependencies = [
   "rf-protocols==4.3.0",
   "infrared-protocols==10.9.0",
   "gTTS==2.5.4",
+  "PyYAML", # profile files; Home Assistant constrains it
   "hassil==3.13.1",
   "unicode-rbnf",
   "home-assistant-intents==2026.12.1",

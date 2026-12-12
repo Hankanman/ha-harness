@@ -21,6 +21,8 @@ without one gives each area its own routine chain, the original model.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from .house import (
     APPLIANCE_DISHWASHER,
     APPLIANCE_DRYER,
@@ -73,7 +75,9 @@ from .house import (
     in_bed_awake,
     with_area,
 )
-from .house.families import PROFILES
+from .house.bundled import PROFILES
+from .house.loader import load_directory, load_profile
+from .house.routine import ProfileError
 
 __all__ = [
     "APPLIANCE_DISHWASHER",
@@ -123,15 +127,49 @@ __all__ = [
     "NumericModel",
     "OccupancySpec",
     "Profile",
+    "ProfileError",
     "Room",
     "area_entities",
     "entity_id",
     "get_profile",
     "in_bed_awake",
+    "register_directory",
+    "resolve_profile",
     "with_area",
 ]
 
-DEFAULT_PROFILE = "house"
+DEFAULT_PROFILE = "family"
+
+
+def resolve_profile(reference: str) -> Profile:
+    """A profile by name, or from a file.
+
+    Args:
+        reference: A profile name, or the path of a ``.yaml`` profile file.
+
+    Returns:
+        The profile.
+
+    Raises:
+        ProfileError: If the file can't be used.
+        SystemExit: If it is a name no profile has.
+    """
+    if reference.endswith((".yaml", ".yml")):
+        return load_profile(Path(reference))
+    return get_profile(reference)
+
+
+def register_directory(directory: Path) -> None:
+    """Offer the profile files in a folder to ``--profile``, by name.
+
+    Raises:
+        ProfileError: If one can't be used, or reuses another profile's name.
+    """
+    for profile in load_directory(directory).values():
+        if PROFILES.setdefault(profile.name, profile) != profile:
+            raise ProfileError(
+                f"{directory}: there is already a profile {profile.name!r}"
+            )
 
 
 def get_profile(name: str) -> Profile:

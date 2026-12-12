@@ -68,7 +68,7 @@ class TestParts:
             port=8123,
         )
 
-        assert built.profile.name == "house"
+        assert built.profile.name == "family"
         assert built.integrations == {}
 
 

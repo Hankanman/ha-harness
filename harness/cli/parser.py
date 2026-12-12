@@ -8,6 +8,7 @@ import sys
 from .. import plugins
 from ..instance import InstanceError
 from ..plugins import Plugin, PluginError
+from ..profiles import ProfileError, register_directory
 from .arguments import (
     _add_simulate_argument,
     add_build_arguments,
@@ -163,6 +164,7 @@ def build_parser(available: dict[str, Plugin] | None = None) -> argparse.Argumen
     if available is None:
         available = plugins.available(project())
     plugins.register_profiles(available)
+    register_directory(project() / "profiles")
     parser = argparse.ArgumentParser(
         prog=PROG,
         description=(
@@ -208,7 +210,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         args = build_parser().parse_args(argv)
         return int(args.func(args))
-    except (InstanceError, PluginError) as err:
+    except (InstanceError, PluginError, ProfileError) as err:
         print(f"{colour('error', RED)}: {err}", file=sys.stderr)
         return 2
     except KeyboardInterrupt:

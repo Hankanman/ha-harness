@@ -12,11 +12,15 @@ from typing import Any
 
 from .. import plugins
 from ..client import Client
-from ..profiles import PROFILES, Profile, get_profile
+from ..house.loader import load_profile
+from ..profiles import PROFILES, Profile, get_profile, register_directory
 
 #: Marker file identifying a directory as a harness instance. ``destroy``
 #: refuses to touch a directory without it.
 MARKER = "harness.json"
+
+#: A profile file the instance was built from, kept inside it.
+PROFILE_FILE = "profile.yaml"
 
 #: Default credentials for the throwaway owner account. The instance listens
 #: on localhost and is meant to be deleted, so these are fixed on purpose.
@@ -132,8 +136,11 @@ class Record:
             raise InstanceError(
                 f"{self.path} has no house; build one with --profile to use this"
             )
+        if (self.path / PROFILE_FILE).is_file():
+            return load_profile(self.path / PROFILE_FILE)
         if self.meta["profile"] not in PROFILES:
             plugins.register_profiles(plugins.available(Path.cwd()))
+            register_directory(Path.cwd() / "profiles")
         return get_profile(self.meta["profile"])
 
     @property

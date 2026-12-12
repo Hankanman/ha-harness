@@ -106,12 +106,14 @@ def add_build_arguments(
             f"{', '.join(defaults) or NONE} (from pyproject.toml)"
         ),
     )
-    parser.add_argument(
+    _ = parser.add_argument(
         "--profile",
         default=None,
-        choices=sorted(PROFILES),
+        metavar="NAME_OR_FILE",
         help=(
-            "the house to build; without it plain Home Assistant, or the "
+            "the house to build: one of "
+            f"{', '.join(sorted(PROFILES))}, or the path of a .yaml profile "
+            "file; without it plain Home Assistant, or the "
             f"{DEFAULT_PROFILE} profile if an integration needs a house"
         ),
     )

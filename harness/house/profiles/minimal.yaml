@@ -1,0 +1,11 @@
+# One room with motion only: the fastest house to boot. Nobody lives here;
+# the room is occupied by a routine of its own.
+
+name: minimal
+description: One social room with motion only, the fastest to boot.
+
+rooms:
+  living_room:
+    purpose: social
+    sensors: {motion: 1}
+    occupancy: {night: 0.02, morning: 0.25, day: 0.2, evening: 0.7, visit: 60}

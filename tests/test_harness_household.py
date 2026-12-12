@@ -17,6 +17,8 @@ import json
 from zoneinfo import ZoneInfo
 
 import pytest
+import variants as houses
+from variants import FAMILY
 import yaml
 
 from harness import (
@@ -27,8 +29,6 @@ from harness import (
     storage,
     timeline as contract,
 )
-from harness.house import families as houses
-from harness.house.families import FAMILY
 from harness.household import OUT, Segment
 from harness.plugins import aod
 from harness.plugins.aod import (

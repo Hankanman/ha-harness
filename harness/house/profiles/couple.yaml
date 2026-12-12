@@ -1,0 +1,113 @@
+# A second home, laid out and fitted out unlike the family's, so what is
+# learned in one can be tested in the other: two passageways, an open-plan
+# room, an en suite reached only through the bedroom, a guest room that is
+# nearly always empty, and a different mix of sensors (no mmWave downstairs, a
+# PIR-only bedroom with a day sleeper in it, and an mmWave-only en suite).
+
+name: couple
+description: >-
+  A nurse on rotating day and night shifts, a partner working from home and a
+  dog, over eight rooms on two floors with a different sensor mix.
+
+rooms:
+  hall:
+    purpose: passageway
+    floor: ground
+    volume: 20
+    entrance: true
+    adjacent: [living_kitchen, wc, landing]
+    sensors: {motion: 1, door: 1}
+
+  living_kitchen:
+    name: Living Kitchen
+    purpose: social
+    floor: ground
+    volume: 90
+    adjacent: [hall]
+    sensors: {motion: 2, media: 1, appliance: 3, door: 1, temperature: 1}
+    appliances: [kettle, oven, dishwasher]
+
+  wc:
+    name: WC
+    purpose: bathroom
+    floor: ground
+    volume: 4
+    adjacent: [hall]
+    sensors: {motion: 1, door: 1}
+
+  landing:
+    purpose: passageway
+    floor: first
+    volume: 15
+    adjacent: [hall, bedroom, office, guest_room]
+    sensors: {motion: 1}
+
+  bedroom:
+    purpose: sleeping
+    floor: first
+    volume: 36
+    adjacent: [landing, ensuite]
+    sensors: {motion: 1, media: 1, door: 1, temperature: 1}
+
+  ensuite:
+    name: En Suite
+    purpose: bathroom
+    floor: first
+    volume: 8
+    adjacent: [bedroom]
+    # Presence only: the PIR was moved out when it kept missing showers.
+    sensors: {mmwave: 1, door: 1, humidity: 1}
+
+  office:
+    purpose: working
+    floor: first
+    volume: 16
+    adjacent: [landing]
+    sensors: {motion: 1, mmwave: 1, appliance: 1, door: 1, power: 1}
+    devices: [["motion:1", "mmwave:1"]]
+    appliances: [screen]
+
+  guest_room:
+    purpose: sleeping
+    floor: first
+    volume: 22
+    adjacent: [landing]
+    sensors: {motion: 1, door: 1}
+
+layout:
+  # The harness's built-in days name the family's rooms; this maps them onto
+  # this house's.
+  places:
+    hallway: hall
+    kitchen: living_kitchen
+    living_room: living_kitchen
+    bathroom: ensuite
+    study: office
+    # The cleaner's round: the family's other rooms are the guest room here,
+    # or nowhere a sensor sees.
+    small_bedroom: guest_room
+    back_bedroom: elsewhere
+    loft_room: elsewhere
+  doors:
+    - [hall, living_kitchen]
+    - [hall, wc]
+    - [hall, landing]
+    - [living_kitchen, elsewhere] # the garden, through the back door
+    - [landing, bedroom]
+    - [landing, office]
+    - [landing, guest_room]
+    - [bedroom, ensuite]
+
+people:
+  - {id: priya, name: Priya, age: 36, role: shift_worker, bedroom: bedroom, sleep: binary}
+  - {id: tom, name: Tom, age: 39, role: home_worker, bedroom: bedroom}
+
+visitors:
+  # The same cleaner's Thursday mornings, with Tom working upstairs.
+  - {id: cleaner, name: The cleaner, age: 50, role: cleaner}
+  # Friends round on some Sunday afternoons.
+  - {id: friend, name: A friend, age: 38, role: guest}
+
+pets:
+  # Sleeps in the kitchen, follows Tom up to the office, out on the walks.
+  - {id: biscuit, name: Biscuit the dog, age: 6, bedroom: living_kitchen}

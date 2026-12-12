@@ -1,0 +1,265 @@
+# A real two-storey house: two adults, three dogs and a dog walker.
+#
+# The floor plan, doors and sensors come from a real home; the routines are
+# the household's own week, written down. Times are "clock time ±jitter".
+
+name: home
+description: James, Sarah and three dogs, in a two-storey house
+
+rooms:
+  lounge:
+    purpose: social
+    floor: ground
+    volume: 42
+    sensors: {motion: 1, media: 1, cover: 1, temperature: 1, illuminance: 1}
+  kitchen:
+    purpose: food_prep
+    floor: ground
+    volume: 24
+    adjacent: [dining]
+    sensors: {motion: 1, appliance: 1, temperature: 1, humidity: 1}
+    appliances: [oven]
+  dining:
+    purpose: eating
+    floor: ground
+    volume: 32
+    sensors: {motion: 1, door: 1}
+  hall:
+    purpose: passageway
+    floor: ground
+    volume: 14
+    entrance: true
+    adjacent: [lounge, dining, toilet, landing]
+    sensors: {motion: 1, door: 1}
+  toilet:
+    purpose: bathroom
+    floor: ground
+    volume: 6
+    sensors: {motion: 1, door: 1}
+  garage:
+    purpose: garage
+    floor: ground
+    volume: 50
+    sensors: {motion: 1}
+  bedroom:
+    purpose: sleeping
+    floor: first
+    volume: 33
+    adjacent: [ensuite, landing]
+    sensors: {motion: 1, bed_pad: 2, media: 1, temperature: 1, illuminance: 1}
+  ensuite:
+    purpose: bathroom
+    floor: first
+    volume: 7
+    sensors: {motion: 1, humidity: 1}
+  study:
+    purpose: working
+    floor: first
+    volume: 25
+    adjacent: [landing]
+    sensors: {mmwave: 2, desk: 1, door: 1, temperature: 1}
+  bathroom:
+    purpose: bathroom
+    floor: first
+    volume: 10
+    adjacent: [landing]
+    sensors: {motion: 1, door: 1, humidity: 1}
+  guest:
+    purpose: sleeping
+    floor: first
+    volume: 19
+    adjacent: [landing]
+    sensors: {motion: 1, door: 1}
+  wardrobe:
+    purpose: utility
+    floor: first
+    volume: 19
+    adjacent: [landing]
+    sensors: {motion: 1}
+  landing:
+    purpose: passageway
+    floor: first
+    volume: 11
+    sensors: {motion: 1}
+
+layout:
+  # Rooms people use that have no sensors.
+  unsensored: [utility, pantry, store]
+  places: {hallway: hall, living_room: lounge}
+  doors:
+    - [hall, lounge]
+    - [hall, dining]
+    - [hall, toilet]
+    - [hall, landing]
+    - [dining, kitchen]
+    - [dining, pantry]
+    - [dining, elsewhere] # the garden
+    - [kitchen, utility]
+    - [landing, study]
+    - [landing, guest]
+    - [landing, bathroom]
+    - [landing, store]
+    - [landing, bedroom]
+    - [landing, wardrobe]
+    - [bedroom, ensuite]
+  shut_to_pets: [toilet, pantry, store, guest]
+
+# Drawn once a week and shared, so the household agrees.
+week:
+  london: {pick: mon-fri, count: {1: 4, 2: 4, 3: 2}} # James's days in London
+  early: {one_of: [wed, thu]} # the day Sarah finishes early
+  away: {chance: 0.1667} # a weekend away, with the dogs
+
+people:
+  # Sarah first: the left side of the bed.
+  - id: sarah
+    name: Sarah
+    bedroom: bedroom
+    sleep: confidence
+    does_laundry: true
+    weights:
+      kitchen: 3
+      dining: 1
+      lounge: 3
+      wardrobe: 1
+      bedroom: 1
+      bathroom: 0.5
+      toilet: 0.5
+      utility: 0.4
+      elsewhere: 0.3
+    routine:
+      - bed: "21:45 ±15m"
+        let: {in_bed: "20:24 ±20m", cook: "17:36 ±20m"}
+      - first:
+          - {when: {weekend: true}, wake: "06:54 ±20m"}
+          - {wake: "06:39 ±12m"}
+      # Up to feed the dogs, and often back to bed for a bit.
+      - stays:
+          - {room: kitchen, label: feeding the dogs, from: "wake + 3m", until: "wake + 18m"}
+          - {room: bedroom, label: in bed, from: "wake + 21m", until: "wake + 39m", chance: 0.6}
+      # Weekends: a night away with the dogs, or lunch at her parents'.
+      - when: {weekend: true}
+        first:
+          - when: {weekday: sat, week: away}
+            out: [{label: away, from: "15:00", until: "28:00", with_pets: true}]
+          - when: {weekday: sun, week: away}
+            out: [{label: away, from: "4:00", until: "11:00", with_pets: true}]
+          - chance: 0.3
+            out: [{label: parents, from: "11:00 ±40m", until: "16:30 ±45m"}]
+      # The weekend wash.
+      - when: {weekend: true}
+        let: {wash: "11:30 ±10m"}
+        first:
+          - when: {weekday: sun}
+            stays:
+              - {room: utility, label: loading the washer, from: wash, for: 6m}
+              - {room: utility, label: moving the wash to the dryer, from: "wash + 1h30m", for: 6m}
+          - chance: 0.2
+            stays:
+              - {room: utility, label: loading the washer, from: wash, for: 6m}
+              - {room: utility, label: moving the wash to the dryer, from: "wash + 1h30m", for: 6m}
+      # Weekdays: the hospital, home early on one day a week.
+      - when: {weekend: false}
+        first:
+          - when: {week: early}
+            out: [{label: hospital, from: "07:45 ±12m", until: "13:18 ±20m"}]
+          - out: [{label: hospital, from: "07:45 ±12m", until: "16:54 ±20m"}]
+      # The evening: out with colleagues now and then, otherwise cooking and TV.
+      - first:
+          - when: {not: {weekday: [sat, sun], week: away}}
+            chance: 0.08
+            out: [{label: colleagues, from: "19:00 ±15m", until: "22:30 ±30m"}]
+            bed: "23:00 ±20m"
+          - # On as soon as she is in, over to the dryer before her shower.
+            first:
+              - when: {weekday: [mon, thu]}
+                chance: 0.8
+                let: {wash: "17:12 ±10m"}
+                stays:
+                  - {room: utility, label: loading the washer, from: wash, for: 6m}
+                  - {room: utility, label: moving the wash to the dryer, from: "wash + 1h30m", for: 6m}
+            stays:
+              - {room: kitchen, label: cooking, from: cook, for: 33m}
+              - {room: lounge, label: dinner, from: "cook + 36m", until: "cook + 1h"}
+              - {room: bathroom, label: shower, from: "19:00 ±8m", for: 21m}
+              - {room: lounge, label: tv, from: "19:24", until: in_bed}
+              - {room: bedroom, label: in bed, from: in_bed, until: bed}
+
+  - id: james
+    name: James
+    bedroom: bedroom
+    sleep: confidence
+    weights:
+      study: 3
+      kitchen: 2
+      dining: 1
+      lounge: 2
+      toilet: 0.7
+      wardrobe: 0.4
+      pantry: 0.2
+      elsewhere: 0.3
+    routine:
+      - bed: "23:00 ±25m"
+        stays:
+          - {room: bedroom, label: in bed, from: "20:30 ±20m", until: bed}
+      - first:
+          # Weekends: a lie-in, then a night away or some shopping.
+          - when: {weekend: true}
+            wake: "07:24 ±25m"
+            stays:
+              - {room: bedroom, label: in bed, from: wake, until: "wake + 42m"}
+            first:
+              - when: {weekday: sat, week: away}
+                out: [{label: away, from: "15:00", until: "28:00", with_pets: true}]
+              - when: {weekday: sun, week: away}
+                out: [{label: away, from: "4:00", until: "11:00", with_pets: true}]
+              - chance: 0.35
+                out: [{label: shopping, from: "11:00 ±40m", until: "14:00 ±60m"}]
+          # A day in London, sometimes with drinks afterwards.
+          - when: {week: london}
+            wake: "06:24 ±12m"
+            stays:
+              - {room: ensuite, label: shower, from: "wake + 3m", for: 18m}
+            first:
+              - chance: 0.3
+                out: [{label: London, from: "07:12 ±20m", until: "21:30 ±30m"}]
+              - out: [{label: London, from: "07:12 ±20m", until: "18:54 ±30m"}]
+          # Working from home.
+          - let: {up: "07:45 ±10m"}
+            wake: "07:00 ±12m"
+            stays:
+              - {room: bedroom, label: in bed, from: wake, until: up}
+              - {room: ensuite, label: shower, from: "up + 3m", for: 18m}
+              - {room: study, label: work, from: "08:48 ±15m", until: "12:24 ±15m"}
+              - {room: kitchen, label: lunch, from: "12:30", until: "13:00 ±8m"}
+              - {room: study, label: work, from: "13:06", until: "17:18 ±40m"}
+              - {room: lounge, label: tv, from: "18:24 ±10m", until: "20:06"}
+
+visitors:
+  # Calls when James is in London and Sarah is at work all day.
+  - id: dog_walker
+    name: Dog walker
+    routine:
+      - first:
+          - when: {weekend: false, week: london, not: {week: early}}
+            let: {arrive: "12:30 ±20m"}
+            present: {from: arrive, until: "arrive + 30m"}
+            stays:
+              - {room: kitchen, label: dog walker, from: arrive, for: 6m}
+              - {room: elsewhere, label: dogs in the garden, from: "arrive + 6m", until: "arrive + 30m"}
+          - absent: elsewhere
+
+pets:
+  - id: bug
+    name: Bug
+    follows: [sarah, james, dog_walker]
+    # On their own they stay in the open rooms.
+    weights: &dog_weights {kitchen: 3, dining: 3, hall: 2, landing: 1, wardrobe: 1, bedroom: 1}
+  - id: muriel
+    name: Muriel
+    follows: [sarah, james, dog_walker]
+    weights: *dog_weights
+  - id: xena
+    name: Xena
+    follows: [sarah, james, dog_walker]
+    weights: *dog_weights

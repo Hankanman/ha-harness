@@ -5,8 +5,9 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
+from variants import COUPLE
+
 from harness import household
-from harness.house.families import COUPLE
 from harness.household import DOG, LIVING_KITCHEN, Person
 
 START = datetime(2026, 11, 9, tzinfo=UTC)

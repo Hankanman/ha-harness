@@ -1,7 +1,8 @@
 """What a house is made of, and the houses that ship with the harness.
 
 ``channels`` are the kinds of sensor, ``rooms`` the rooms and profiles built
-of them, ``families`` who lives where. ``harness.profiles`` offers them.
+of them, ``bundled`` the houses that ship as YAML files, who lives where.
+``harness.profiles`` offers them.
 """
 
 from .channels import (
@@ -53,8 +54,8 @@ from .rooms import (
     OccupancySpec,
     Profile,
     Room,
-    _routine,
     area_entities,
+    day_routine,
     entity_id,
     in_bed_awake,
     with_area,
@@ -107,8 +108,8 @@ __all__ = [
     "OccupancySpec",
     "Profile",
     "Room",
-    "_routine",
     "area_entities",
+    "day_routine",
     "entity_id",
     "in_bed_awake",
     "with_area",

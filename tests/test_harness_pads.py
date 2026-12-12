@@ -8,9 +8,9 @@ from pathlib import Path
 
 from helpers import generate, hours, on, overlap
 import pytest
+import variants as houses
 
 from harness import history, household, score, simulate
-from harness.house import families as houses
 from harness.mock_config import DEVICE_MODELS
 from harness.plugins.aod import SECTIONS
 from harness.profiles import CHANNELS, PROFILES, area_entities

@@ -41,7 +41,7 @@ class NewInstance:
     """
 
     name: str = "dev"
-    profile: str = "house"
+    profile: str = "family"
     days: int = 14
     time_zone: str = "Europe/London"
     integrations: list[str] = field(default_factory=list)
