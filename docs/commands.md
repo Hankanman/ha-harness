@@ -1,0 +1,253 @@
+# Command reference
+
+Every command that acts on one instance takes:
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--name NAME` | `dev` | The instance `instances/NAME`, under the current directory. |
+| `--dir DIR` | | An explicit instance directory, overriding `--name`. |
+
+Errors the harness expects (a missing instance, an unknown plugin or profile,
+a bad profile file) print `error: ...` and exit with status 2; Ctrl-C exits
+with 130.
+
+## `new`
+
+Create an instance, give it its history, and start it.
+
+```bash
+harness new [--name NAME | --dir DIR] [--with INTEGRATION ...] [--profile NAME_OR_FILE]
+            [--days N] [--seed N] [--until TIME] [--time-zone ZONE] [--port N]
+            [--no-frontend] [--force] [--no-start] [--detach] [--seed-db] [--no-simulate]
+```
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--with INTEGRATION` | `[tool.harness] integrations`, else none | What to install; repeat for more. See [below](#choosing-what-to-install). |
+| `--profile NAME_OR_FILE` | none, or `family` if an integration needs a house | The house: a profile's name or the path of a [profile file](houses.md). Without it, and without a plugin that needs a house, the instance is plain Home Assistant. |
+| `--days N` | `14` | Days of history to live before the first start. `0` for none. |
+| `--seed N` | `1234` | The history's random seed. |
+| `--until TIME` | now | End the history at this ISO time, which must carry an offset (`2026-12-01T00:00:00+00:00`). Two builds with the same `--seed` and `--until` live identical histories. |
+| `--time-zone ZONE` | `Europe/London` | The instance's IANA time zone. Routines run on local time, so a zone with daylight saving tests more. |
+| `--port N` | `0` | The port to listen on; `0` picks a free one, kept from then on. |
+| `--no-frontend` | | Leave the frontend out, for a faster boot: API only. |
+| `--force` | | Replace an existing instance of the same name, stopping it first. |
+| `--no-start` | | Build it (history included) but don't start it. |
+| `--detach` | | Start it in the background and return. Without it, `new` stays in the foreground and Ctrl-C stops the instance. |
+| `--seed-db` | | Write the history straight into the integration's own store instead of living it through Home Assistant. Only for a plugin that implements `seed_history`, which no bundled plugin does; the instance then can't be scored. |
+| `--no-simulate` | | Don't run the [live simulation](history.md#live-simulation) beside it. |
+
+Plugins can add options of their own to `new`.
+
+When it has started, `new` prints the URL, the login (`dev` / `devpassword`), a
+bearer token for the APIs, each integration's setup state and where the log
+is.
+
+### Choosing what to install
+
+| Value | Installs |
+| --- | --- |
+| `<plugin>` | The checkout you are running from if it holds the integration, else its newest release. |
+| `<plugin>@local` | That checkout, linked: edits show on the next restart. |
+| `<plugin>@latest` | Its newest release, pinned to the tag. |
+| `<plugin>@pre` | Its newest release of any kind, pre-releases included. |
+| `<plugin>@<tag>` | That release. |
+| `<plugin>@ref:<git ref>` | A branch, tag or commit of the checkout, extracted. In 2026.12.0 a ref containing `/` (`feature/x`) is mistaken for a path and refused. |
+| `<plugin>@<path>` | Meant to link that directory, but in 2026.12.0 any value containing `/` is taken for a bare integration path, so this fails with "no manifest.json". Run from the checkout and use `@local` instead. |
+| `path/to/custom_components/<domain>` | Any integration, linked as it is. A value is a path when it contains `/` or starts with `.`, and it must hold a `manifest.json`. The harness doesn't configure it: add it in the UI. It gets no house unless `--profile` asks for one. |
+| `none` | Nothing, even if `pyproject.toml` lists defaults. |
+
+`harness plugins` lists the plugins the current directory can use. Releases
+come from the GitHub API: set `GITHUB_TOKEN` to lift its hourly limit for
+anonymous calls. A plugin's release asset is used when it names one, else the
+release's source archive. Downloads are cached under
+`~/.cache/harness/releases/`.
+
+Each instance records every integration's source and version in its
+`harness.json`, so a restored snapshot reinstalls the same code.
+
+## `start`
+
+```bash
+harness start [--name NAME | --dir DIR] [--detach] [--no-simulate]
+```
+
+Start an existing instance and wait until Home Assistant reports `RUNNING`
+and every plugin's integration has finished setting up. It then launches the
+live simulation, if the instance has a house, unless `--no-simulate`. In the
+foreground Ctrl-C stops the instance; `--detach` returns at once.
+
+## `stop`
+
+```bash
+harness stop [--name NAME | --dir DIR]
+```
+
+Stop the live simulation, then Home Assistant, waiting for a clean shutdown
+so everything it holds in memory is saved.
+
+## `destroy`
+
+```bash
+harness destroy [--name NAME | --dir DIR]
+```
+
+Stop the instance and delete its directory. Its snapshots are kept.
+
+## `info`
+
+```bash
+harness info [--name NAME | --dir DIR]
+```
+
+Whether it is running, its URL, profile, days, seed, time zone, and each
+integration's version and source.
+
+## `profiles`
+
+List the houses `--profile` can name: the bundled ones, any in the project's
+`profiles/` folder, and any a plugin adds, each with its rooms and sensors.
+The default is marked.
+
+## `plugins`
+
+List the plugins the current directory can use, which one `[tool.harness]`
+makes the default, whether a local checkout of each is here and where its
+releases come from. The harness's own parts (`household`, `devices`,
+`backfill`) are listed too.
+
+## `simulate`
+
+```bash
+harness simulate [--name NAME | --dir DIR] [--hours H] [--endless] [--speed X] [--seed SEED]
+```
+
+Drive a running instance's mock sensors in the foreground. It refuses while
+the instance's own live simulation runs; start the instance with
+`--no-simulate` first.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--hours H` | `24` | Simulated hours to run for. |
+| `--endless` | | Run until stopped (what `start` launches in the background). |
+| `--speed X` | `1` | Simulated seconds per real second. Only packs the sensor changes closer together: Home Assistant's own clock and timers still run in real time. |
+| `--seed SEED` | fresh | Repeat a run. |
+
+See [Live simulation](history.md#live-simulation).
+
+## `score`
+
+```bash
+harness score [--name NAME | --dir DIR] [--entity TEMPLATE] [--hours H] [--min-visit S]
+              [--washing TEMPLATE] [--json]
+```
+
+Grade an entity per area against the occupancy the harness drove.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--entity TEMPLATE` | the installed plugin's | The entity to grade, with `{area}` for the area's slug: `binary_sensor.{area}_occupied`. |
+| `--hours H` | everything | Score only the last `H` hours. |
+| `--min-visit S` | `0` | Leave out visits shorter than `S` seconds (walks through). |
+| `--washing TEMPLATE` | | Grade how an activity entity names showers and baths instead. |
+| `--json` | | Print JSON, to compare runs. |
+
+See [Scoring](scoring.md).
+
+## `snapshot`
+
+```bash
+harness snapshot [--name NAME | --dir DIR] [--label LABEL]
+```
+
+Save the instance as `instances/snapshots/LABEL.tar.zst` (the label defaults
+to the instance's name). A running instance is stopped for the copy and
+started again afterwards, simulating if it was.
+
+## `snapshots`
+
+List the saved snapshots under `instances/snapshots/`, newest first: label,
+profile, when the house last lived, size, the instance it was taken from and
+the git commit of the project it was taken in (`None` outside a git
+repository).
+
+## `restore`
+
+```bash
+harness restore SNAPSHOT [--name NAME | --dir DIR] [--force] [--port N]
+                [--no-catch-up] [--no-start] [--detach] [--no-simulate]
+```
+
+`SNAPSHOT` is a label from `harness snapshots` or the path of an archive.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--force` | | Replace an existing instance. |
+| `--port N` | the snapshot's | The port to listen on. If it is taken, a free one is picked. |
+| `--no-catch-up` | | Start from the snapshot exactly as saved, without living the time since. |
+| `--no-start`, `--detach`, `--no-simulate` | | As for `new`. |
+
+See [Snapshots](history.md#snapshots).
+
+## `tui`
+
+```bash
+harness tui [--root DIR]
+```
+
+Open the [terminal UI](tui.md) over the instances in `DIR` (default
+`./instances`).
+
+## What is in an instance
+
+| File | What it is |
+| --- | --- |
+| `harness.json` | How it was built and its state: profile, integrations and their sources, days, seed, time zone, port, the tokens, and the pids of Home Assistant and the simulator. A directory without one is not an instance, and the harness refuses to delete it. |
+| `configuration.yaml`, `.storage/` | Home Assistant's own configuration, generated. |
+| `custom_components/` | Each integration: a link for a local source, a copy for a release or a git ref, and a link to `harness_devices`. |
+| `profile.yaml` | A copy of the profile file it was built from, if it was. |
+| `home-assistant.log` | Home Assistant's log. |
+| `harness.log` | What the launcher printed, from the latest start. |
+| `backfill.log` | What the backfill process printed. |
+| `simulator.log` | The live simulation's log. |
+| `truth.jsonl` | What the harness drove, for [scoring](scoring.md#the-truth-file). |
+| `home-assistant_v2.db` | The recorder. |
+
+## Worth knowing
+
+**Don't start an instance on a port something else is using.** In 2026.12.0
+the harness doesn't check first, and when Home Assistant can't bind its port it
+falls back to its default, `0.0.0.0:8123`, reachable from your network with
+the public `dev` / `devpassword` login, and stays there after the harness gives
+up. If `start` hangs and then reports the instance "stayed in state
+'unreachable'", run `harness stop` at once.
+
+**The login is fixed and public.** Anyone on the same machine can log in to an
+instance. The token `start` prints is a short-lived access token (30 minutes);
+for longer, create a long-lived token in the instance's profile page.
+
+**Ctrl-C while an instance is starting leaves it running.** Ctrl-C only stops it
+once it is up; earlier, use `harness stop`.
+
+**A failed `new` leaves its directory behind.** Remove it with `destroy`, or
+build over it with `new --force`.
+
+**A pinned port has to be the confirmed HTTP config.** Since Home Assistant
+2026.9, a port arriving any other way is a trial that reverts after five
+minutes, restarting Home Assistant. The harness seeds it as confirmed.
+
+**Home Assistant defers writes while it is starting.** Reading `.storage`
+before it reaches `RUNNING` shows the state from before start-up. The harness
+waits for `RUNNING`, and `stop` waits for a clean shutdown.
+
+**Entity ids vary across Home Assistant versions.** Check what an instance
+actually created before relying on one.
+
+**Run one command at a time against an instance.** Nothing locks
+`harness.json`.
+
+## Commands from plugins
+
+A plugin can add commands of its own, and options to `new` and `score`;
+`harness --help` lists them. `simulate`, `score` and `profiles` are themselves
+added by the harness's `household` part.

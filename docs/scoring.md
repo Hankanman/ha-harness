@@ -1,0 +1,143 @@
+# Scoring
+
+The harness knows, to the second, when each room really was occupied: it
+generated it. `score` grades an entity per area against that truth.
+
+```bash
+harness score --name family                 # everything it has lived
+harness score --name family --hours 24      # the last day
+harness score --name family --json          # to compare two runs
+harness score --name family --min-visit 60  # leave out walks through
+harness score --name mine --entity 'binary_sensor.{area}_occupied'
+```
+
+![The Score tab of the terminal UI grading each room's first PIR](images/tui/score.png)
+
+## Which entity
+
+`--entity` is a template with `{area}` for the area's slug, the part of its
+entity ids after the domain (`living_room`). Without it, the first installed
+plugin that names an occupancy entity is used (`aod`:
+`binary_sensor.{area}_occupancy_status`). With neither, `score` says to pass
+`--entity`.
+
+The entity is `on` for occupied and anything else for empty. Time it was
+`unavailable` or `unknown`, and time before its first recorded state, are not
+scored. Check the template against an entity id that exists: in 2026.12.0 one
+that matches nothing scores a table of zeros rather than an error.
+
+## What is scored
+
+Only time both sides cover is scored: the time the harness drove (from the
+instance's `truth.jsonl`), and the entity's history in the recorder. Truth is
+written by the backfill, a restore's catch-up and the real-time live
+simulation, not by `simulate --speed` or `--seed-db`. `--hours H` takes the
+last `H` hours of the truth.
+
+`--min-visit S` removes visits shorter than `S` seconds (people walking
+through) from the scored time altogether: neither credited nor held against
+the entity.
+
+If the recorder's history ends more than an hour before the truth (its last
+writes were lost), `score` warns that it is holding each area's last state.
+
+## The columns
+
+| Column | Meaning |
+| --- | --- |
+| `hours` | Time scored. |
+| `occ h` | Of that, hours someone was in the room. |
+| `acc` | Share of the time the entity agreed with the truth. |
+| `recall` | Share of the occupied time it said occupied. |
+| `prec` | Share of the time it said occupied that someone was. |
+| `clears/d` | Times a day it went off for a minute or more on someone still there. A stretch off from the start of a visit is detection delay, not a clear. |
+| `phantom h` | Hours it said occupied with nobody there, more than ten minutes after the last person left. |
+| `clear lag`, `p90` | Median and 90th percentile time it stayed on after someone left (0 if it was already off; lags over two hours are left out). |
+| `detect` | Median time to come on after someone walked in (0 if it was already on; over two hours left out). |
+
+The `all areas` row weights `acc` by hours, adds up `phantom h`, and gives
+`clears/d` for the house as a whole.
+
+`--json` prints one object per area with `area`, `hours`, `occupied_hours`,
+`accuracy`, `recall`, `precision` (fractions, 0 to 1), `false_clears`,
+`false_clears_per_day`, `phantom_hours`, and `clear_lag_median`,
+`clear_lag_p90` and `detect_lag_median` (seconds, or `null`).
+
+## Comparing two versions
+
+Build each with the same `--seed` and `--until`, so they live identical
+histories, then score both:
+
+```bash
+harness new --name a --with my_thing@2026.11.0 --seed 7 --until 2026-12-01T00:00:00+00:00 --no-start
+harness new --name b --with my_thing@local     --seed 7 --until 2026-12-01T00:00:00+00:00 --no-start
+harness score --name a --json > a.json
+harness score --name b --json > b.json
+```
+
+Score them before starting them: the live simulation draws a fresh day from
+whenever it starts, so two running instances drift apart.
+
+## Showers and baths
+
+An integration that names what someone is doing
+(`sensor.<area>_detected_activity`) can be wrong at a bathroom two ways: call
+a short visit a shower because the room is damp, or miss a real shower.
+`score --washing` grades that, from the truth's `showering` and `bathing`
+activities and the entity's state, which is the activity's name
+(`showering`, `bathing`):
+
+```bash
+harness new --name damp --profile ./damp-family.yaml --with aod   # a bathroom with damp: 16
+harness score --name damp --washing 'sensor.{area}_detected_activity'
+```
+
+| Column | Meaning |
+| --- | --- |
+| `washes`, `named`, `missed` | Showers and baths there were, how many it named by their own name at some point while they went on, and the rest. |
+| `delay` | Median time from a wash starting to being named. |
+| `visits`, `mistaken`, `share` | Short visits (20 minutes or less) that were not a wash, how many it named a shower or a bath, and that as a share. |
+
+Only areas with a wash and the entity's history get a row. `--washing` ignores
+`--entity` and `--min-visit`. In its JSON the table's `named` is `detected`
+and the table's `mistaken` is `named`.
+
+A room is damp by `damp:` in its [profile file](houses.md#rooms): percentage
+points its humidity sits above a dry room's all day. Only humidity is
+modelled; a damp room's temperature is not.
+
+## The truth file
+
+`truth.jsonl` in the instance has one JSON record per line, in the order
+written:
+
+| Record | Meaning |
+| --- | --- |
+| `{"window": [start, end]}` | Time covered. |
+| `{"gap": [start, end]}` | Time not driven (a pause, a stop), taken out of what came before. |
+| `{"area": "Study", "span": [start, end]}` | Someone was in the area (by name). |
+| `{"activity": {"kind": "work", "area": "Study", "span": [start, end]}}` | Someone was doing something a partial sensor is tied to. |
+
+Times are ISO 8601 with a UTC offset. The activity kinds so far:
+
+| Kind | When | For |
+| --- | --- | --- |
+| `work` | Someone at the desk's stays | `desk` |
+| `in_bed_left`, `in_bed_right` | Each side's time in bed, asleep or awake | `bed_pad` |
+| `in_bed_awake` | Anyone lying awake | `bed_pad` |
+| `cooking` | The cook in the kitchen | `hob` |
+| `cooking_spell` | Each dinner's whole spell, steps out included | `hob` |
+| `on_sofa`, `in_chair`, `on_toilet` | The whole stays a seat was used in | seats |
+| `laundry` | Someone in the utility room (the machines run with nobody there) | washer, dryer |
+| `showering`, `bathing` | A stay labelled `getting ready` or `shower`, or `bath` | damp bathrooms, `--washing` |
+
+Read it with `harness.score.read_truth(path)`, which returns a `Truth` with
+`covered`, `occupied` (by area name) and `activities` (by `(area name, kind)`),
+and skips record types it doesn't know. A sensor's own on-spans are not in the
+truth; they are in the recorder. A grader of your own works out "sensor off
+while occupied" and "sensor on while empty" from the two.
+
+In 2026.12.0, `harness stop` ends the live simulation without writing its
+closing gap, so the truth goes on claiming the simulation's planned day after
+the stop, and a later start plans over it. Score a simulating instance while
+it is still running.

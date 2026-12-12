@@ -1,0 +1,240 @@
+# The simulated house
+
+The harness models the people, not the rooms. It decides where everyone in
+the house is, second by second, and the mock sensors respond to that as real
+hardware would. Integrations see only the sensors and the household's
+devices; the harness keeps the truth of who was where, for
+[scoring](scoring.md).
+
+Every decision is a function of the seed and the date alone, never of the
+clock or the order things happen to be computed in, so two builds with the same
+`--seed` and `--until` live identical histories.
+
+In 2026.12.0 the joins between the phases of an instance's life are not yet
+seamless. The live simulation and a snapshot's catch-up each draw the household
+from a fresh seed rather than the build's, so the people's plans change where
+the backfill ends; and each day the live simulation plans starts the room air
+and the stateful sensors (blinds, the lock, a running appliance) from scratch,
+so a bedroom's temperature or a blind can jump at that moment. Judge an
+integration on whole days, not on the minutes around a join. For some seeds the
+night the clocks go forward also has people's plans overlapping by up to an
+hour between 01:00 and 03:00 (the default seed, 1234, does in 2025).
+
+## The family
+
+`family` (`harness/house/profiles/family.yaml`) is lived in by a family of
+five: two working parents, a five-year-old at primary school, an
+eleven-year-old at secondary school, and a nineteen-year-old at university
+with a part-time job.
+
+- **Their days.** One parent commutes three days a week and works from home
+  in the study on the other two. The other does the school run, works school
+  hours three days a week and collects the five-year-old on the way home.
+  The eleven-year-old takes the bus, with football club on Wednesdays and
+  Saturday mornings. The student's lectures move around the week; they work
+  Friday-evening and Saturday shifts, go out on Friday and Saturday nights,
+  and sometimes stay over at a friend's.
+- **Things done together.** The school run, family dinner, the
+  five-year-old's bath and story (with whichever grown-up is in), a
+  Sunday afternoon out, a visit to the grandparents, the parents' night out
+  with the student babysitting.
+- **The calendar.** School terms and half terms, university terms,
+  Christmas, Boxing Day and New Year's Day, the odd sick day, and a weekend
+  away about one week in six, which the student joins about a third of the
+  time.
+- **The house empty.** Most Monday, Tuesday and Thursday daytimes, whenever
+  the family goes out together, and a weekend away. Vacation mode goes on for
+  a weekend away only when everyone has gone; if the student stays behind it
+  stays off, and the house can still end up empty overnight if they go out.
+- **Time at home.** Between fixed points (getting up, breakfast, dinner,
+  bed) people move between rooms weighted by who they are and the time of
+  day, through the hallway. The student lives in the loft room, the
+  eleven-year-old in their bedroom; the five-year-old sometimes climbs into
+  the parents' bed before dawn, and the parents get up in the night.
+- **Visitors.** A cleaner on Thursday mornings, while the house is
+  otherwise empty; grandparents some Sunday afternoons; the children's
+  friends. They occupy rooms and trip sensors like anyone, but have no
+  phone on the household's trackers, no person entity and no sleep sensor,
+  so a cleaner is a house full of evidence with every phone saying nobody's
+  home.
+- **A cat.** Asleep on a bed or the sofa most of the day, in the kitchen at
+  feeding times, out some nights. It is never occupancy, but a PIR catches it
+  walking in and while it prowls, and an mmWave sometimes sees it.
+
+An area is occupied by whoever's place matches its slug. A room the profile
+has no area for is still part of the home, just unseen, as in a real house
+where not every room has a sensor.
+
+A house of your own can give each person their own week in the
+[routine language](houses.md#routines), say where they spend their time
+(`weights`), and keep pets that follow people about, stay out of rooms
+`shut_to_pets`, and go along on an `out` with `with_pets: true`.
+
+## What the sensors do
+
+- **Doors** rest where a household leaves them, which matters because open
+  counts as evidence: the bathroom door is shut while someone's in and open
+  otherwise, bedroom doors are shut while someone sleeps (and some days left
+  shut), the study door is shut for calls, and the front door is shut except
+  at comings and goings. A shut door opens for a moment as anyone passes.
+- **Appliances** are what they are: a kettle at breakfast, the oven for
+  35 minutes, off five minutes before dinner, a hob that flickers as the
+  cook steps in and out, a dishwasher that runs on for two hours after dinner
+  (often in an empty kitchen), a washer and dryer that run with nobody in the
+  utility room, a lamp while someone's up after dark, a console or monitor
+  while someone's at it.
+- **Media** follows visits, likelier in the evening, paused for a quick trip
+  out, now and then left playing to an empty room, sometimes fallen asleep
+  to in a bedroom.
+- **The front door lock** is unlocked while someone's up in the day, locked
+  overnight and whenever the house empties, and unlocked for a moment at
+  every coming and going.
+- **Blinds** open once someone's up (or with the daylight, downstairs) and
+  close when someone goes up for the night, or at dusk. Moving takes twenty
+  seconds.
+- **A light switch button** (an `event` entity) is pressed, six times in ten,
+  on walking into a room after dark that has been empty for ten minutes.
+- **Power** is a smart plug under a desk: about 110 W while the PC is in use,
+  2.5 W on standby, reported as it changes.
+- **Wi-Fi clients** count the phones within reach of an access point.
+- **The environment** is physics, a minute at a time
+  (`harness/history/environment.py`): CO2 breathed into the room's volume
+  and cleared by air changes (two sleepers take a small shut bedroom to
+  nearly 2000 ppm), temperature led by the heating schedule and the weather,
+  humidity spiking with a shower and decaying over half an hour (sitting
+  higher all day in a `damp` room), and light from the sun's height, the
+  day's cloud and the blinds, plus the room light.
+
+### Motion and presence
+
+PIRs and presence sensors behave differently, and integrations treat them
+differently, so the harness models each as the hardware behaves:
+
+- **PIR** (`motion`): people in a room alternate between moving about and
+  sitting still, busier with more people awake, almost still when asleep.
+  While someone moves, the PIR is triggered at random. Like most Zigbee
+  PIRs, each detection holds it on for 45 s, then it is blind for 15 s. It
+  also fires as someone walks in. Its "on" stretches are all 45 s, and it
+  catches someone in the room only a third of the time (5-9% in a bedroom at
+  night).
+- **mmWave** (`mmwave`): on for as long as anyone is in the room, sitting
+  still or asleep, and clears 30 s after they go. It has the odd phantom
+  detection in an empty room (a fan, a curtain) and the odd dropout on a
+  sleeper.
+- **mmWave without phantoms** (`mmwave_steady`): the same with no phantom
+  detections, so nearly every on-run is someone (or the dog) really there.
+- **mmWave with a long unoccupied delay** (`mmwave_slow`): the same, holding
+  the room for ten minutes after it empties, as people set them to stop
+  lights going off on them.
+- **PC in use** (`desk`): a presence channel that covers only part of a stay.
+  Only during stays labelled `work`, it is on at the start of 72% of them
+  (within 15 s) and otherwise comes on at least five minutes in, if at all.
+  While on-task it alternates seated blocks (about 30 minutes) with time off
+  the desk, about 25% of the time, and clears two minutes after they leave.
+  The room's PIR and mmWave see them throughout.
+- **Seat pressure sensors** (`sofa`, `chair`, `toilet_seat`): on in short
+  bursts while someone sits (about six minutes on the sofa, ten on a chair,
+  two and a half on the toilet seat), off whenever they get up or shift, so
+  each covers part of a stay: roughly half the occupied time of a living
+  room, a third of a kitchen's, 60% of a bathroom's. Each is used in a share
+  of the stays long enough to sit through (85% for the sofa, 50% for the
+  chair, 70% for the toilet seat), clears within seconds, and ignores a pet.
+- **Bed pads** (`bed_pad`, two per bed): index 1 is the left side, 2 the
+  right, in the order the household lists the people who sleep there. Each is
+  on only while the person on its side is in bed, asleep or lying awake. A
+  partner on nights leaves their side off while the other's is on; a child
+  who climbs in presses neither. A pad notices someone settling within a
+  minute, clears a minute after they get up, and now and then loses a sleeper
+  who turns over for a few minutes. Someone lying awake barely moves, so the
+  room's PIR sees almost none of it, while the mmWave and the pad see all of
+  it.
+
+In `family`, mmWave is where real homes put it: the living room (alongside its
+PIRs), the bathroom (where a shower screen blinds a PIR), the parents'
+bedroom and, slow, the study. The children's rooms have PIRs only. The
+living room's first PIR and its mmWave are one device, a multisensor.
+
+### Faults
+
+Any sensor can be made to misbehave with a `faults` entry on its room:
+
+```yaml
+kitchen:
+  sensors: {motion: 2}
+  faults: [{sensor: motion, index: 2, kind: dropouts}]
+```
+
+| Fault | What it does |
+| --- | --- |
+| `silent` | Never fires; seeded idle all along. |
+| `offline` | Unavailable from the start; turn on its `_online` helper to bring it back. |
+| `dropouts` | Drops off the network for half a minute to ten minutes, a couple of times a day. |
+| `stuck` | Sticks on for hours every few days. |
+| `flapping` | Bursts of on/off every few seconds for a few minutes, a couple of times a day. |
+| `loses_presence` | Reports nobody there for two to ten minutes at a time, about every other hour the room is occupied. It only removes what the sensor reported, so it never comes on in an empty room. |
+| `timer` | Also comes on by itself 09:30-11:00 and 13:30-15:00 every day, whoever is home: a TV on a timer, for away mode to see through. |
+
+`family` ships with three: the kitchen's second motion sensor drops out, the
+dishwasher (appliance 3) sticks on, and the living room's media is on a timer.
+A fault draws from its own random stream, so faulting a sensor leaves every
+other sensor's history as it was.
+
+Faults work on the on/off kinds of sensor (motion, presence, doors,
+appliances, media and so on). On a numeric sensor (temperature, CO2, power...)
+only `silent`, `offline` and `dropouts` do anything, and in 2026.12.0 a fault
+whose `index` is past the room's count of that sensor is ignored without an
+error. The live simulation doesn't drive `silent` or `offline` sensors at all;
+it drives the others with their faults.
+
+## The mock devices
+
+Every sensor is a real entity on a real device, provided by the harness's own
+integration, `harness_devices` (`harness/integration/`, linked into every
+instance with a house). Each device sits in its area, and areas are on floors.
+Each entity mirrors an `input_*` helper: moving the helper moves what
+integrations see, which is how an instance is driven by hand or from a
+script.
+
+```text
+input_boolean.mock_living_room_motion_1   ->   binary_sensor.living_room_motion_1
+input_select.mock_living_room_media_1     ->   media_player.living_room_media_1
+input_number.mock_living_room_co2_1       ->   sensor.living_room_co2_1
+input_select.mock_hallway_lock_1          ->   lock.hallway_lock_1
+input_select.mock_living_room_cover_1     ->   cover.living_room_cover_1
+input_button.mock_hallway_button_1        ->   event.hallway_button_1
+```
+
+Entity ids are `<domain>.<room>_<kind>_<n>`, numbered from 1 per kind and
+room.
+
+## The household's devices
+
+A house with people gets the devices a real household has:
+
+| Entity | Over | What it says |
+| --- | --- | --- |
+| `person.<id>` | their phone's tracker | Home Assistant's own person. Someone with no phone stays `unknown`. |
+| `device_tracker.<id>_phone` | `input_boolean.mock_person_<id>_phone_home` | Home or away, a few minutes late: a departure is noticed 2-6 minutes after it happens, an arrival 0-2 minutes after, and a trip shorter than that not at all. |
+| `binary_sensor.<id>_asleep` | `input_boolean.mock_person_<id>_asleep` | For `sleep: binary`: a bed sensor or watch, on 5-20 minutes after they fall asleep, off a few minutes after they wake, and still on through a short wake in the night. |
+| `sensor.<id>_sleep_confidence` | `input_number.mock_person_<id>_sleep_confidence` | For `sleep: confidence`: a phone sleep app's 0-100 reading every ten minutes. |
+| `binary_sensor.<id>_home` | `input_boolean.mock_person_<id>_home` | Where they really are: the harness's ground truth, for comparison. |
+| `binary_sensor.anyone_home` | the above | Whether anyone really is. |
+| `binary_sensor.vacation_mode` | `input_boolean.mock_household_vacation` | The switch the household flips for a weekend away. |
+| `sensor.<id>_area` | `input_select.mock_person_<id>_area` | Which area their phone is in, as BLE room trackers give it: 10-45 s late, blind to stays under half a minute, `Unknown` somewhere with no area, `Away` out, and now and then the room next door for a minute. |
+
+These are template entities over helpers, because they describe people, not
+devices in rooms. In 2026.12.0 the vacation switch follows the family's
+weekend-away draw in every house, so in a house of your own it can come on
+while people are at home; don't rely on it outside `family`.
+
+## What else is in an instance
+
+Only the components the harness needs are configured, with no
+`default_config`, so an instance boots in seconds and its log is not buried in
+errors from integrations nobody is testing. Each plugin's config entries are
+written into `.storage/core.config_entries` before Home Assistant first starts,
+with one Home Assistant area per room.
+
+Without people (`minimal`), occupancy is generated per room as a two-state
+Markov chain from the room's `occupancy`. Either way, every sensor is a second
+process conditioned on that occupancy, with its own dwell times.

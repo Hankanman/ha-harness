@@ -7,26 +7,32 @@ Assistant, and your integration watching.
 ## Install
 
 Needs Python 3.14.2 or newer, as Home Assistant does. The easiest route is
-[uv](https://docs.astral.sh/uv/), which fetches the interpreter for you:
+[uv](https://docs.astral.sh/uv/), which fetches the interpreter for you. The
+package is `ha-harness`; the command it installs is `harness`:
 
 ```bash
-uvx ha-harness profiles
-uvx ha-harness new                          # plain Home Assistant, started
-uvx ha-harness new --profile family         # a house, 14 days of history
-uvx ha-harness new --profile ./my-house.yaml   # or a house described in YAML
-uvx ha-harness new --with aod@latest        # a house with Area Occupancy Detection's newest release
-uvx ha-harness new --profile family --with custom_components/my_thing
+uv tool install ha-harness                 # or: pipx install ha-harness
+harness profiles
+harness new                                # plain Home Assistant, started
+harness new --profile family               # a house, 14 days of history
+harness new --profile ./my-house.yaml      # or a house described in YAML
+harness new --with aod@latest              # a house with Area Occupancy Detection's newest release
+harness new --profile family --with custom_components/my_thing
 ```
+
+To run it without installing it: `uvx --from ha-harness harness profiles`.
 
 Instances are created under `instances/` in the directory you run from, so run
 it from your integration's repo.
 
-`uvx ha-harness tui` opens a terminal dashboard for them: build, start, stop,
+`harness tui` opens a terminal dashboard for them: build, start, stop,
 snapshot and score instances, and watch their logs and live entity states.
 
-The harness installs Home Assistant itself, so give it its own environment:
-use `uvx` or `pipx install ha-harness` rather than `pip install` into a
-project's virtualenv, where the pinned packages will clash with yours.
+![The terminal UI](https://raw.githubusercontent.com/Hankanman/HA-Harness/main/docs/images/tui/overview.png)
+
+The harness installs Home Assistant itself, so give it its own environment
+(`uv tool`, `uvx` or `pipx`) rather than `pip install` it into a project's
+virtualenv, where the pinned packages will clash with yours.
 
 Two of Home Assistant's voice dependencies (`pymicro-vad`, `pyspeex-noise`) have
 no prebuilt wheel for Python 3.14 yet, so installing needs a C++ compiler
@@ -40,9 +46,10 @@ to open the terminal UI, or just a shell with the environment activated.
 `--check` only reports; `--yes` answers every question for you and never opens
 anything. Without activating, use `uv run harness`.
 
-The [guide](https://github.com/Hankanman/HA-Harness/blob/main/docs/guide.md)
-covers profiles, sources, plugins, backfill, snapshots, live simulation and
-scoring.
+The [documentation](https://haharness.dev/)
+covers getting started, every command, the terminal UI, houses and the routine
+language, the simulated household and its sensors, backfill, snapshots, the
+live simulation, scoring and plugins.
 
 ## Home Assistant version
 

@@ -1,0 +1,277 @@
+# Houses
+
+A house, or **profile**, says which rooms exist, which mock sensors each has,
+and who lives there. It is the single source of truth for an instance: the
+Home Assistant areas and devices, the generated configuration, each plugin's
+config entry and the history are all derived from it.
+
+## Choosing a house
+
+```bash
+harness profiles                                  # what there is
+harness new --profile family                      # a bundled house, by name
+harness new --profile ./my-house.yaml             # a file
+harness new --profile mine                        # profiles/mine.yaml in the project
+```
+
+`--profile` is a path when it ends in `.yaml` or `.yml`, and a name
+otherwise. The houses on offer are:
+
+1. the four bundled with the harness (below);
+2. every `.yaml` and `.yml` file in a `profiles/` folder of the directory you
+   run the harness from, offered by the `name:` inside it;
+3. any a [plugin](plugins.md) adds.
+
+A name can't be offered twice. A file in `profiles/` that fails to load, or
+reuses a name, stops every command, so fix it or move it out.
+
+An instance built from a file path keeps its own copy (`profile.yaml`), so it
+still opens if the file moves. One built from a name looks the name up each
+time it is opened, so run the harness from the same project.
+
+## The bundled houses
+
+Each is a YAML file in `harness/house/profiles/` that doubles as a worked
+example.
+
+| Profile | Contents |
+| --- | --- |
+| `family` | The default. Nine rooms, one for each the household uses, lived in by a family of five on the harness's built-in roles. Away mode is pointed at the household's vacation switch. A TV comes on by itself twice a day, a kitchen sensor drops out and the dishwasher sticks on now and then (see [Faults](house-model.md#faults)). |
+| `couple` | Eight rooms on two floors, fitted unlike the family's (no mmWave downstairs, a PIR-only bedroom, an mmWave-only en suite): a nurse on rotating shifts, a partner working from home and a dog. |
+| `home` | Thirteen rooms on two floors with three dogs, a dog walker and two adults whose weeks are written out in the [routine language](#routines). The only bundled house that shows it. |
+| `minimal` | One social room, motion only, nobody living there. Fastest to boot. |
+
+## A profile file
+
+```yaml
+name: my-house                  # lower-case letters, digits and -
+description: Sam and a dog
+rooms:
+  hall:
+    purpose: passageway
+    floor: ground
+    entrance: true              # the front door is here
+    sensors: {motion: 1, door: 1}
+  lounge:                       # the key is the room's slug
+    purpose: social             # what it is for
+    floor: ground               # ground, first or loft
+    volume: 40                  # m³, for the air
+    adjacent: [hall]
+    sensors: {motion: 1, mmwave: 1, temperature: 1}
+  bedroom:
+    purpose: sleeping
+    floor: first
+    sensors: {motion: 1}
+layout:
+  doors: [[hall, lounge], [hall, bedroom], [hall, elsewhere]]
+people:
+  - id: sam
+    name: Sam
+    bedroom: bedroom
+    sleep: binary
+    routine:
+      - {wake: "07:00 ±15m", bed: "23:00 ±20m"}
+      - when: {weekday: mon-fri}
+        out: [{label: work, from: "08:15 ±10m", until: "17:30 ±20m"}]
+pets:
+  - {id: rex, name: Rex, follows: [sam]}
+```
+
+Unknown keys are errors everywhere, and a mistake is reported with where it
+is: `people[0].routine[2].stays[1].room: no room 'attic'`.
+
+### Top level
+
+| Key | Required | Meaning |
+| --- | --- | --- |
+| `name` | yes | What `--profile` calls it: lower-case letters, digits and `-`. |
+| `description` | | One line for `harness profiles`. |
+| `rooms` | yes | The rooms, by slug. |
+| `layout` | | How the rooms connect. |
+| `week` | | Draws shared by everyone, made once a week. |
+| `people` | | The residents. |
+| `visitors` | | People who come and go: a cleaner, a dog walker. |
+| `pets` | | Animals. |
+
+A house with no `people` is an empty house whose rooms are occupied at random
+(as `minimal` is): every room then needs an `occupancy`. Visitors and pets need
+residents.
+
+### Rooms
+
+The key is the room's slug. It becomes the area's id and the start of every
+entity id in it (`binary_sensor.<slug>_motion_1`), so keep it to lower-case
+letters, digits and `_`.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `purpose` | required | What it is for: `social`, `food_prep`, `eating`, `sleeping`, `bathroom`, `working`, `passageway`, `utility`, `garage` and so on. Integrations may read it; Area Occupancy Detection does. |
+| `sensors` | required | `{kind: count}`, from the kinds [below](#sensor-kinds). |
+| `name` | the slug in title case | The area's name. |
+| `floor` | none | `ground`, `first` or `loft`. |
+| `volume` | `40` | Cubic metres, for CO2 and humidity. |
+| `adjacent` | `[]` | Neighbouring rooms, for integrations that use adjacency. |
+| `entrance` | `false` | The front door is here. At most one room. |
+| `appliances` | `[]` | What its `appliance` sensors are, in order: `dishwasher`, `dryer`, `hob`, `kettle`, `lamp`, `oven`, `screen`, `washer`. |
+| `damp` | `0` | Percentage points the room's humidity sits above a dry room's all day: a bathroom that stays humid. |
+| `devices` | each sensor its own device | Groups of sensors that are one device: `[[motion:1, mmwave:1]]` for a multisensor. |
+| `faults` | `[]` | Misbehaving sensors: `{sensor: motion, index: 2, kind: dropouts}`. See [Faults](house-model.md#faults). |
+| `wifi_covers` | | Rooms a `wifi_clients` access point here can see. |
+| `occupancy` | | For a house with no people: `{night, morning, day, evening}` probabilities of being occupied, and optionally `visit` (mean minutes, default 35) and `weekend` (a scale, default 1). |
+
+### Sensor kinds
+
+| Kind | Entity | What it is |
+| --- | --- | --- |
+| `motion` | `binary_sensor`, motion | A PIR. |
+| `mmwave` | `binary_sensor`, occupancy | An mmWave presence sensor, with the odd phantom. |
+| `mmwave_steady` | `binary_sensor`, occupancy | The same, without phantoms. |
+| `mmwave_slow` | `binary_sensor`, occupancy | The same, holding for ten minutes after the room empties. |
+| `desk` | `binary_sensor`, occupancy | A PC in use, only while someone works there. |
+| `bed_pad` | `binary_sensor`, occupancy | A pressure pad under one side of a bed; give a bed two. |
+| `sofa`, `chair`, `toilet_seat` | `binary_sensor`, occupancy | Seat pressure sensors. |
+| `door`, `window` | `binary_sensor`, door / window | Contact sensors. |
+| `appliance` | `binary_sensor`, power | An appliance running; say which in `appliances`. |
+| `media` | `media_player` | A TV or speaker. |
+| `lock` | `lock` | The front door lock. |
+| `cover` | `cover` | A blind. |
+| `button` | `event` | A light switch button. |
+| `temperature`, `humidity`, `illuminance`, `co2` | `sensor` | The room's air and light. |
+| `power` | `sensor`, power | A smart plug under a desk. |
+| `wifi_clients` | `sensor` | Phones within reach of an access point. |
+| `custom_binary`, `custom_numeric` | `binary_sensor` / `sensor` | Generic sensors for integrations with free-form inputs. |
+
+What each does is in [The simulated house](house-model.md#what-the-sensors-do).
+
+### Layout
+
+| Key | Meaning |
+| --- | --- |
+| `doors` | Pairs of rooms with a door between them; `elsewhere` is the garden or the street. People walk the shortest way through them. Without `doors`, every walk passes through a room called `hallway`. |
+| `unsensored` | Rooms people use that have no sensors (a utility room, a pantry). They aren't areas, but people go there. |
+| `places` | Maps the generic room names the built-in roles use (`hallway`, `kitchen`, `living_room`, `bathroom`, `study`, `utility`, `bedroom`) onto your rooms: `{living_room: lounge}`. Only needed with `role:` people. |
+| `shut_to_pets` | Rooms a pet never follows anyone into. |
+
+### People, visitors and pets
+
+| Key | For | Default | Meaning |
+| --- | --- | --- | --- |
+| `id` | all | required | Lower-case letters, digits and `_`; their entities are named from it. |
+| `name` | all | required | Their name. |
+| `bedroom` | residents (required), visitors, pets | pets: `bedroom` | Where they sleep. |
+| `routine` | residents, visitors | | Their week, in the [routine language](#routines). |
+| `role` | residents, visitors | | One of the harness's built-in day plans instead of a routine. Give one or the other. |
+| `sleep` | residents | `none` | Their sleep sensor: `binary` (a bed sensor or watch), `confidence` (a phone sleep app's 0-100) or `none`. |
+| `phone` | residents, visitors | residents `true` | Whether they carry a phone the household's trackers see. |
+| `does_laundry` | residents | `false` | Who runs the washer and dryer. |
+| `age` | all | `40`, pets `5` | |
+| `weights` | all | the role's | How likely they are to be in each room when at home. One set, or one each for `morning`, `day`, `evening` and `late`. Rooms may be `elsewhere`. |
+| `kind` | pets | `dog` | `dog` or `cat`. |
+| `follows` | pets | | Ids of people (or earlier pets) to keep company with; the first at home wins. |
+
+The built-in roles, as `family` and `couple` use them, are
+`office_parent`, `school_run_parent`, `infant`, `secondary`, `student`,
+`shift_worker` and `home_worker` for residents, and `cleaner`, `guest`,
+`secondary_friend` and `infant_friend` for visitors. They follow the family's
+shared calendar (dinner, the school run, weekends away) and expect the rooms
+named in `places`.
+
+## Routines
+
+A routine is a list of blocks applied in order. Within a block, `when` and
+`chance` are checked first; the other keys are then applied in the order they
+are written.
+
+| Key | Meaning |
+| --- | --- |
+| `when` | Conditions, all of which must hold: `weekday` (`mon-fri`, `[sat, sun]`), `weekend` (true on bank holidays), `school` (a school day), `week` (a name from `week`), `not` and `any`. |
+| `chance` | A probability, 0 to 1. |
+| `let` | Names for times: `{up: "07:45 ±10m"}`. |
+| `wake`, `bed` | When they get up and fall asleep. A resident must have both every day. |
+| `out` | Time away: `{label: London, from: "07:12 ±20m", until: "18:54 ±30m"}`, with optional `chance`, and `with_pets: true` to take the pets. |
+| `stays` | Time at home in a room: `{room: study, label: work, from: "08:48", until: "12:24"}` or `for: 20m`, with optional `chance`. |
+| `present`, `absent` | For visitors: `present: {from, until}` when they are about (away the rest of the day), or `absent: <label>` for a day they don't come. |
+| `first` | A list of blocks; only the first whose `when` and `chance` hold applies. It is how to write "otherwise". |
+
+A stay or an out that ends before it starts is dropped.
+
+### Times
+
+A time is a clock time (`06:24`) or a name set earlier that day by `let`,
+`wake` or `bed`, then any number of durations added or taken off
+(`wake + 3m`, `up - 1h30m`), then `±` (or `+-`) the jitter's standard
+deviation: `"19:00 ±8m"`. Durations are `20m`, `1h`, `1h30m`. Names are
+case-insensitive.
+
+Days run from 04:00 to 28:00: a time past `24:00` is after midnight, so a
+night out ends at `"25:30"`. Quote anything with a space in it.
+
+### Weeks
+
+The `week` section holds draws made once a week (Monday to Sunday) and shared
+by everyone, so a household agrees:
+
+```yaml
+week:
+  london: {pick: mon-fri, count: {1: 4, 2: 4, 3: 2}}   # 1-3 weekdays, weighted
+  early: {one_of: [wed, thu]}                          # one day
+  away: {chance: 0.17}                                 # a week that is or isn't
+```
+
+Read one with `when: {week: london}`.
+
+### The calendar
+
+`weekend` is Saturday, Sunday, Christmas Day, Boxing Day and New Year's Day.
+`school` is a weekday outside a fixed set of English school holidays (the
+same dates every year). The family's roles also use university terms and a
+weekend away about one week in six.
+
+### Checks
+
+Every day is drawn from the seed and the date alone, so a history is
+repeatable. When a file is loaded every routine is tried on 400 days, to catch
+one that leaves a resident without a wake or bed time; that check uses one
+seed, so a rare branch can still fail later with another.
+
+## Profiles as code
+
+A plugin's `profiles()` can build houses in Python, from the `Profile`
+dataclass in `harness.profiles`. That is the way to vary a bundled house:
+
+```python
+from dataclasses import replace
+
+from harness.plugins import Plugin
+from harness.profiles import PROFILES, Profile
+
+
+class OurHouse(Plugin):
+    name = "our_house"  # the same as its key below
+    requires = ()  # it installs nothing
+
+    def profiles(self) -> list[Profile]:
+        return [replace(PROFILES["couple"], name="ours", description="Our house")]
+
+
+plugin = OurHouse
+```
+
+```toml
+[tool.harness.plugins]
+our_house = "~/harness/our_house.py:plugin"
+```
+
+A profile's name must not be one already offered: not `couple`, `family`,
+`home` or `minimal`, nor one in `profiles/`. An instance built from a plugin's
+house can only be opened from the project whose plugin offers it.
+
+The harness's own tests build their variants of the bundled houses this way,
+one change at a time (`tests/variants.py`).
+
+## Privacy
+
+A house description of a real home, with its routines, says when that home is
+empty. Keep one out of any public repository: put it in your own `profiles/`
+folder and add that to `.gitignore`, or keep it outside the project and pass
+its path.

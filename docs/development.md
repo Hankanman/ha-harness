@@ -1,0 +1,143 @@
+# Working on the harness
+
+## Setting up
+
+```bash
+git clone https://github.com/Hankanman/HA-Harness && cd HA-Harness
+scripts/setup.sh
+```
+
+`scripts/setup.sh` needs only bash and curl or wget. It checks for uv, Python
+3.14.2+, a C++ compiler and 3 GB of free disk, offers to install whatever is
+missing (asking first), builds the locked environment with retries on network
+errors, checks that it works, installs the pre-commit hooks (ruff and
+ruff-format), then offers to open the terminal UI or a shell with the
+environment activated. It runs on Linux and macOS (Windows through WSL), with
+brew, apt-get, dnf, pacman, zypper or apk.
+
+| Option | Does |
+| --- | --- |
+| `--check` | Report only; install nothing. |
+| `--yes` | Answer every question yes, and open nothing at the end. |
+
+Without activating the environment, use `uv run harness`.
+
+## Checks
+
+```bash
+uv run pytest           # about 420 tests, under three minutes
+uv run ruff check .
+uv run ruff format --check .
+uv run basedpyright     # only findings not in .basedpyright/baseline.json fail
+scripts/check.sh        # all of the above, a real boot and a build
+```
+
+No test starts a real Home Assistant. `scripts/check.sh` does: it builds a bare
+instance (`new --name boot --with none --days 0 --detach --no-simulate`),
+checks its log for `No module named` (instances boot with `--skip-pip`, so a
+missing companion pin shows there), destroys it and runs `uv build`. CI runs
+the tests, ruff and basedpyright on every push to `main` and every pull request;
+`check.sh` runs in the bump and release workflows.
+
+basedpyright checks `harness/` only, not the tests. After fixing some baseline
+findings, shrink the baseline with `uv run basedpyright --writebaseline`.
+
+## How it fits together
+
+```text
+cli/            the command line: parser, shared arguments, commands
+instance/       an instance directory: build, process (start/stop), simulator
+                companion, integrations, the harness.json record
+plugins/        the Plugin API and its discovery; aod, and the parts:
+                backfill, devices (rooms and mock sensors), household
+house/          profiles: the YAML loader, the routine language, rooms,
+                sensor channels, the bundled profiles/*.yaml
+household/      the people: calendar, day plans, who is where (at_home),
+                timelines, reports (vacation, phones, sleep)
+history/        from timelines to sensor histories: signals, the
+                environment, one module per kind of sensor, faults
+backfill.py     living the history through Home Assistant on a fast clock
+simulate.py     the live simulation, a day at a time
+score.py        the truth file and grading; washing.py for showers and baths
+snapshots.py    snapshot and restore
+sources.py      where an integration's code comes from (--with ...@source)
+mock_config.py  configuration.yaml and the harness_devices entry
+storage.py      .storage documents written before the first start
+client.py       the REST and WebSocket client for a running instance
+integration/    harness_devices, the mock devices' own integration
+tui/            the terminal UI
+```
+
+A build goes: resolve `--with` (`cli/running.py`) and the parts it needs
+(`instance/build.py`); each part and plugin `configure`s; write
+`configuration.yaml`, `.storage` and the config entries; save `harness.json`;
+then `after_create`, where the `backfill` part lives the history. `start`
+launches Home Assistant as a child in its own session, waits for `RUNNING` and
+for each plugin's integration, then starts the simulator companion.
+
+## Rules
+
+- **`harness/` never imports a specific integration.** Everything
+  integration-specific lives in a plugin, and the bundled `aod` plugin spells
+  out the config keys it writes rather than importing them. A test enforces
+  it.
+- **Everything is a function of the seed and the date.** Random draws use
+  `random.Random` seeded from strings of the seed, a name and the date; never
+  the global generator, the wall clock or set iteration order. That is what
+  keeps the backfill, a catch-up and the live simulation continuous, and two
+  builds with the same `--seed` and `--until` identical.
+- **A change to one thing leaves the rest of the history alone.** A new sensor
+  or fault draws from its own stream, and the tests compare the other sensors
+  byte for byte, and weekly digests of the family's timelines, to prove it.
+- **Instances listen on loopback only.** The login is fixed and public, so an
+  instance must never be reachable from the network.
+- **Only what the harness needs is configured.** No `default_config`, so an
+  instance boots in seconds.
+
+## Tests
+
+Tests are grouped by feature (`tests/test_harness_<feature>.py`). The variants
+of the bundled houses they use are built in `tests/variants.py`, one change at
+a time. Most tests generate a house's history in-process and check it; none
+boot Home Assistant.
+
+## Home Assistant versions
+
+`pyproject.toml` pins Home Assistant and the companion packages its bundled
+components need, with `pytest-homeassistant` at the same version. Move them
+together.
+
+The Bump workflow (`.github/workflows/bump.yml`, every six hours and on
+demand) looks for a Home Assistant release that `pytest-homeassistant` has
+too. It moves `homeassistant` and `pytest-homeassistant` to it and every other
+`==` pin to what that release's `requirements_all.txt` says (`scripts/bump.py`;
+ranges such as Textual's are left alone), runs `scripts/check.sh`, and commits
+`chore(deps): Home Assistant X` to `main`. `scripts/check_bump.py` refuses a
+commit that changes anything but version numbers. If the move fails, it opens
+(or comments on) an issue titled "Moving to Home Assistant X failed" and
+leaves the pins alone.
+
+## Releases
+
+Releases are `YEAR.MONTH.PATCH` (`2026.12.0`; January is `2027.1.0`) on the
+harness's own schedule, so the number says nothing about Home Assistant; each
+release's notes say which it is for. To make one:
+
+```bash
+gh workflow run release.yml
+```
+
+From `main` only. The workflow:
+
+1. **check** numbers the release (`scripts/release.py`: this month's tags
+   counted from 0), writes it into `pyproject.toml` and runs
+   `scripts/check.sh`, with read-only permissions;
+2. **release** commits `chore(release): X`, tags it, pushes both to `main`
+   and creates the GitHub release, noting the Home Assistant pin;
+3. **build** builds the wheel and sdist from the tag and checks their names;
+4. **publish** uploads them to PyPI by trusted publishing, in the `pypi`
+   environment;
+5. **assets** attaches them to the GitHub release.
+
+If **build**, **publish** or **assets** fails, use "Re-run failed jobs" on the
+same run. A fresh run would number a new release instead.
