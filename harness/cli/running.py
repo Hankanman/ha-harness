@@ -25,9 +25,13 @@ def chosen_integrations(
         specs = plugins.default_integrations(project())
     if specs == [NONE]:
         return []
-    chosen = []
+    chosen: list[tuple[Plugin, sources.Source]] = []
     for spec in specs:
         plugin, text = plugins.resolve(spec, available)
+        if plugin.part:
+            # Part of the harness: nothing to download, so no source to find.
+            chosen.append((plugin, sources.Source(sources.LOCAL, "")))
+            continue
         chosen.append((plugin, sources.resolve(plugin, text, project())))
     return chosen
 
