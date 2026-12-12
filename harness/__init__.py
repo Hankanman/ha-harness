@@ -5,7 +5,8 @@ entry, matching HA areas, mock sensor entities and synthetic learned history,
 then starts a real Home Assistant against it. Everything it writes lives under
 one directory that can be deleted afterwards.
 
-See ``docs/guide.md`` for the guided tour, or run ``harness --help``.
+See https://haharness.dev/ for the documentation, or run
+``harness --help``.
 """
 
 from __future__ import annotations

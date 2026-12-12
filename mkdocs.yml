@@ -1,0 +1,67 @@
+# The documentation site, published to GitHub Pages by .github/workflows/docs.yml.
+# Preview it locally with:
+#   uvx --with mkdocs-material==9.8.2 mkdocs==1.6.1 serve
+site_name: ha-harness
+site_description: Throwaway Home Assistant instances with a lived-in house, for integration developers
+site_url: https://haharness.dev/
+repo_url: https://github.com/Hankanman/HA-Harness
+repo_name: Hankanman/HA-Harness
+edit_uri: edit/main/docs/
+
+docs_dir: docs
+# The old single-page guide's address, kept as a pointer for the links in
+# releases already published.
+exclude_docs: |
+  guide.md
+
+theme:
+  name: material
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: light blue
+      accent: light blue
+      toggle:
+        icon: material/weather-night
+        name: Dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: light blue
+      accent: light blue
+      toggle:
+        icon: material/weather-sunny
+        name: Light mode
+  features:
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - search.highlight
+    - content.code.copy
+    - toc.follow
+
+nav:
+  - Home: index.md
+  - Using it:
+      - Getting started: getting-started.md
+      - Command reference: commands.md
+      - Terminal UI: tui.md
+      - Houses: houses.md
+      - The simulated house: house-model.md
+      - History: history.md
+      - Scoring: scoring.md
+      - Plugins: plugins.md
+  - Working on it:
+      - Working on the harness: development.md
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.highlight
+  - pymdownx.superfences
+
+validation:
+  links:
+    anchors: warn

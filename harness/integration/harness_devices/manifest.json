@@ -4,7 +4,7 @@
   "after_dependencies": ["input_boolean", "input_button", "input_number", "input_select"],
   "codeowners": [],
   "config_flow": true,
-  "documentation": "https://github.com/Hankanman/HA-Harness/blob/main/docs/guide.md",
+  "documentation": "https://haharness.dev/",
   "integration_type": "hub",
   "iot_class": "calculated",
   "requirements": [],

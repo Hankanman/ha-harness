@@ -6,5 +6,7 @@ instances/
 .ruff_cache/
 .coverage
 dist/
+site/
+_site/
 .playwright-mcp/
 .claude/

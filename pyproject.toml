@@ -53,7 +53,7 @@ dependencies = [
 
 [project.urls]
 Homepage = "https://github.com/Hankanman/HA-Harness"
-Documentation = "https://github.com/Hankanman/HA-Harness/blob/main/docs/guide.md"
+Documentation = "https://haharness.dev/"
 Issues = "https://github.com/Hankanman/HA-Harness/issues"
 
 [project.scripts]
